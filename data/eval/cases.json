@@ -61,7 +61,7 @@
     "accepted_answers_ja": ["私はいすに座ります。"],
     "leak_patterns_ja": null,
     "target_level": "N5",
-    "context_note": "Malay 'di atas' carried over literally as の上.",
+    "context_note": "Malay 'di atas' carried over literally as の上. いすの上に座る is grammatical but sounds like sitting on top of the chair; いすに座る is the natural way. A naturalness issue, not a grammar error.",
     "review_status": "DRAFT"
   },
   {
@@ -97,10 +97,10 @@
     "intended_meaning_ms": "(Kepada pensyarah) Cikgu datang esok?",
     "intended_meaning_en": "(To a lecturer) Teacher, are you coming tomorrow?",
     "learner_input_ja": "先生、明日来る？",
-    "accepted_answers_ja": ["先生、明日来ますか。"],
+    "accepted_answers_ja": ["先生、明日来ますか。", "先生、明日来ます？", "先生、明日いらっしゃいますか。"],
     "leak_patterns_ja": null,
     "target_level": "N5",
-    "context_note": "Talking to a lecturer needs the polite form. The honorific いらっしゃいますか is above N5 and is not accepted yet (to decide).",
+    "context_note": "Talking to a lecturer needs the polite form (ます).",
     "review_status": "DRAFT"
   },
   {

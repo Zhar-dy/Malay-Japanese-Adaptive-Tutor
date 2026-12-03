@@ -30,6 +30,7 @@ class Settings:
     voicevox_url: str
     voicevox_speaker: int
     app_db_path: Path
+    extra_index_path: Path
 
 
 def load_settings(env_file=ROOT / ".env"):
@@ -53,4 +54,5 @@ def load_settings(env_file=ROOT / ".env"):
         voicevox_url=get("VOICEVOX_URL", "http://127.0.0.1:50021").rstrip("/"),
         voicevox_speaker=int(get("VOICEVOX_SPEAKER", "1")),
         app_db_path=path("APP_DB_PATH", "data/app/tutor.sqlite3"),
+        extra_index_path=path("EXTRA_INDEX_PATH", "data/indexes/grammar_extra.sqlite3"),
     )

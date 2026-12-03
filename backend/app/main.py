@@ -20,6 +20,7 @@ async def lifespan(app):
     app.state.cases = cases.load_cases()
     try:
         app.state.index_info, app.state.entries = rag_adapter.load_index(settings.index_path)
+        app.state.entries = app.state.entries + rag_adapter.load_extra_entries(settings.extra_index_path, app.state.index_info)
         app.state.index_error = None
     except Exception as exc:
         # Keep the server running so /api/health can explain what is wrong.

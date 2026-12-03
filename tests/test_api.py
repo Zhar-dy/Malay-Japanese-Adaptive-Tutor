@@ -50,7 +50,11 @@ class ApiTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self.tmp.cleanup)
         self.db_path = Path(self.tmp.name) / "tutor.sqlite3"
-        self.settings = dataclasses.replace(main.settings, app_db_path=self.db_path)
+        self.settings = dataclasses.replace(
+            main.settings,
+            app_db_path=self.db_path,
+            extra_index_path=Path(self.tmp.name) / "no_extra_index.sqlite3",
+        )
 
         # Every request the app sends to Ollama is recorded here instead of being sent.
         self.ollama_calls = []

@@ -27,6 +27,18 @@ def filter_entries(entries, levels):
         return entries
     return  [entry for entry in entries if entry["metadata"]["jlpt_level"] in levels]
 
+def load_extra_entries(extra_path, main_info):
+    """Entries from the optional supplementary index, or [] if it has not been built.
+
+    Refuse an index built with a different embedding model: its vectors would not be comparable.
+    """
+    if not extra_path.is_file():
+        return []
+    extra_info, extra_entries = load_index(extra_path)
+    if extra_info["config"]["model_digest"] != main_info["config"]["model_digest"]:
+        raise ValueError("The supplementary index uses a different embedding model. Rebuild it.")
+    return extra_entries
+
 def format_hit(number, hit):
     """Turn one hit from rank_entries() into the shape the API sends to the browser."""
     metadata = hit["metadata"]

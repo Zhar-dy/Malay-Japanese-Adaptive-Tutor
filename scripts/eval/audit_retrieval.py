@@ -44,8 +44,11 @@ def main():
     settings = load_settings()
     try:
         info, entries = rag_adapter.load_index(settings.index_path)
+        extra = rag_adapter.load_extra_entries(settings.extra_index_path, info)
     except (OSError, ValueError) as exc:
         sys.exit(f"Cannot load the grammar index: {exc}")
+    print(f"Searching {len(entries)} OpenJLPT entries + {len(extra)} supplementary entries.")
+    entries = entries + extra
 
     rows = [
         "| Case | Title | S1 | S2 | S3 | Relevant rule? (fill in) |",

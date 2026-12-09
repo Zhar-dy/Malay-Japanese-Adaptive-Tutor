@@ -1,7 +1,7 @@
 """Shapes of the JSON the API accepts and returns. Pydantic checks them for us."""
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 Level = Literal["N5", "N4", "N3", "N2", "N1"]
 
@@ -50,3 +50,70 @@ class AskResponse(BaseModel):
     eval_count: Optional[int]
     prompt_eval_count: Optional[int] = None
     item_id: Optional[str] = None
+
+
+# ---- Practice (scaffolding) endpoints ----
+
+class PracticeStartRequest(BaseModel):
+    session_id: Optional[str] = None       # None = start a new session
+    intended_meaning: Optional[str] = Field(default=None, min_length=1, max_length=500)
+    attempt_ja: Optional[str] = Field(default=None, min_length=1, max_length=500)
+    learner_level: Level = "N5"
+    level_mode: Literal["exact", "at_or_below"] = "at_or_below"
+    top_k: int = Field(default=3, ge=1, le=3)
+    case_id: Optional[str] = None          # "case-01"... fills the two texts above if missing
+    explain_lang: Literal["ms", "en"] = "ms"
+    seed: Optional[int] = None
+
+    @model_validator(mode="after")
+    def needs_texts_or_case(self):
+        if self.case_id is None and (self.intended_meaning is None or self.attempt_ja is None):
+            raise ValueError("give intended_meaning and attempt_ja, or a case_id")
+        return self
+
+
+class Verdict(BaseModel):
+    attempt_is_correct: bool
+    judged_by: Literal["reference", "llm", "case", "unparsed", "not_judged"]
+    error_focus: Optional[str] = None
+    llm_said_correct: Optional[bool] = None    # only when judged_by is "case"
+
+
+class Sentence(BaseModel):                     # Tier 3 or solved only
+    ja: str
+    romaji: Optional[str] = None
+    romaji_engine: Optional[str] = None
+    ms: Optional[str] = None
+
+
+class Guard(BaseModel):
+    leak_checked: bool = False
+    leak_detected: bool = False
+    matched_pattern: Optional[str] = None
+    regenerated: bool = False
+    replaced: bool = False
+
+
+class PracticeResponse(BaseModel):
+    session_id: str
+    item_id: str
+    status: Literal["in_progress", "solved", "revealed"]
+    tier: int
+    tier_label: Optional[str] = None           # None at tier 0 (solved at once)
+    bloom: Optional[str] = None
+    verdict: Verdict
+    message: str
+    sentence: Optional[Sentence] = None
+    sources: list[Hit]
+    retrieval: dict
+    level_estimate: dict
+    generated_by: Literal["llm", "deterministic"]
+    guard: Guard
+    warnings: list[str]
+    truncated: bool
+    model: Optional[str] = None
+    model_digest: Optional[str] = None
+    seed: Optional[int] = None
+    timing_ms: dict[str, Optional[int]]
+    eval_count: Optional[int] = None
+    prompt_eval_count: Optional[int] = None

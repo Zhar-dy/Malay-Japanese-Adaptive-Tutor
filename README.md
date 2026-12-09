@@ -4,39 +4,57 @@ Final Year Project (FYP) for an adaptive Japanese language tutoring system desig
 
 The planned system combines Retrieval-Augmented Generation (RAG), Japanese sentence-difficulty classification, and adaptive teaching strategies to provide explanations in Malay. Learners will be able to use Malay, English, and Japanese.
 
-**Current phase:** Processed datasets published. The grammar RAG prototype now runs as a local web app: the 526 main OpenJLPT-Malay grammar entries are embedded into a local SQLite index, and a FastAPI backend retrieves them and generates Malay explanations with source citations through a local Ollama model. Tiered scaffolding, the BERT sentence-difficulty classifier, audio, and the lecturer evaluation mode are next. No trained-model results or learning-effectiveness results are claimed yet.
+**Current phase:** Processed datasets published. The grammar RAG prototype runs as a local web app: OpenJLPT-Malay grammar entries are embedded into a local SQLite index, and a FastAPI backend retrieves them and generates Malay explanations with source citations through a local Ollama model. Tiered scaffolding is being built: the backend can start a practice item and give a Tier 1 hint; Tiers 2–3 and the practice screen are next. A Japanese BERT sentence-difficulty classifier has been trained and tested on Google Colab but is not yet connected to the app. Audio and the lecturer evaluation mode are planned. No learning-effectiveness results are claimed.
 
 ## What Works Now
 
 | Part | What it does | Where |
 | --- | --- | --- |
-| Grammar index | 526 main grammar entries embedded with `embeddinggemma:300m` (768 dimensions) and stored in one SQLite file | `scripts/rag/build_grammar_index.py` |
+| Grammar index | 526 main OpenJLPT-Malay grammar entries plus 1 supplementary word-order rule written for this project, embedded with `embeddinggemma:300m` (768 dimensions) in SQLite | `scripts/rag/build_grammar_index.py`, `data/supplementary/` |
+| Query rewriting | Before searching, the model names the grammar points that are wrong or missing in the learner's sentence, and each is searched too | `backend/app/services/rewrite.py` |
 | Command-line tutor | Search the index, or ask a question and get a Malay explanation | `scripts/rag/` |
-| Web API | `POST /api/search` (retrieval only), `POST /api/ask` (retrieval and a Malay answer with `[S1]`-style citations), `GET /api/health` (status of Ollama, the index, and the optional parts) | `backend/app/` |
+| Web API | `POST /api/search` (retrieval only), `POST /api/ask` (retrieval and a Malay answer with `[S1]`-style citations), `GET /api/health` (status of Ollama, the index, and the optional parts), `GET /api/eval/cases` (the evaluation cases) | `backend/app/` |
+| Scaffolding (in progress) | `POST /api/practice/start`: checks the learner's sentence against reference answers, otherwise gives a Tier 1 hint. The tier is chosen by backend code, not by the model; a leak guard stops early hints from giving away the answer | `backend/app/routers/practice.py`, `backend/app/services/` |
+| Evaluation cases | 10 N5 learner-error cases (word order, particles, politeness, copula, and more), each with an intended meaning, a learner sentence, and accepted answers. Draft, pending lecturer validation | `data/eval/cases.json` |
+| Romaji | Automatic romaji (Janome word splitting + pykakasi), labelled "auto" | `backend/app/services/romaji.py` |
 | Ask page | One page with a question box that shows the answer and its sources | `frontend/index.html` |
-| Answer log | Every answered question is saved locally with its sources, prompt, model version, and timings | `data/app/tutor.sqlite3` (not in Git) |
-| Tests | 4 RAG tests that use the local index, and 10 API tests that run without Ollama | `tests/` |
+| Log | Every answer and practice turn is saved locally with its sources, prompt, model version, and timings | `data/app/tutor.sqlite3` (not in Git) |
+| BERT classifier (offline) | `tohoku-nlp/bert-base-japanese-v3` fine-tuned on the WJTSentDiL subset to predict a sentence's JLPT level (N5–N1). Not yet used by the app | `notebooks/train_jlpt_bert_colab.ipynb` |
+| Tests | 118 automated tests. Ollama and the index are faked, except in the 4 RAG tests, which need the built index | `tests/` |
 
-Everything runs on the local machine. Retrieval covers grammar only for now; vocabulary is published but not indexed. Answer quality has not been formally evaluated yet.
+Everything runs on the local machine. Retrieval covers grammar only for now; vocabulary is published but not indexed.
+
+### Results so far
+
+- **Retrieval on the 10 evaluation cases:** the relevant grammar rule was found for 3 of 10 cases with plain similarity search, and for 8 of 10 after adding query rewriting and the supplementary rule. This is the author's own marking on the project's 10 cases, not a general benchmark.
+- **BERT sentence-difficulty classifier:** 87.6% accuracy and 0.876 macro-F1 on the 9,945-sentence held-out test split (98.6% within one level). The labels are silver labels from the upstream classifier, so this measures agreement with those labels, not with human JLPT judgements.
+- Tutor answer quality and the scaffolding have not been formally evaluated yet; an expert evaluation with a Japanese-language lecturer is planned.
 
 ## Getting Started
 
-1. Build the grammar index and try the command-line scripts: [docs/RAG_SETUP.md](docs/RAG_SETUP.md).
+On a new device, follow the checklist at the top of [docs/RUNNING.md](docs/RUNNING.md).
+
+1. Download the grammar data and build both indexes, then try the command-line scripts: [docs/RAG_SETUP.md](docs/RAG_SETUP.md).
 2. Start the web app: [docs/RUNNING.md](docs/RUNNING.md).
 
-Requirements: Python 3.10+ and [Ollama](https://ollama.com) with the `embeddinggemma:300m` and `qwen3.5:4b` models. The web app's Python packages are listed in `requirements-web.txt`; the command-line scripts use only the standard library. Development so far was done on Windows with a 4 GB GPU, where the generation model runs partly on the CPU.
+Requirements: Python 3.10+ and [Ollama](https://ollama.com) with the `embeddinggemma:300m` and `qwen3.5:4b` models. The web app's Python packages are listed in `requirements-web.txt`; the command-line scripts use only the standard library. The BERT notebook runs on Google Colab and installs its own packages. Development so far was done on Windows with a 4 GB GPU, where the generation model runs partly on the CPU.
 Development uses Python 3.15.1. There, `uvicorn[standard]` does not install (its `pyyaml` dependency does not build), so plain `uvicorn` is used.
 
 ## Repository Layout
 
 ```text
-backend/app/           FastAPI app: settings, API routes, Ollama client, answer log
+backend/app/           FastAPI app: settings, API routes, Ollama client, prompts, log
+backend/app/services/  Scaffolding, judge, leak guard, query rewriting, romaji, storage
 frontend/              Static ask page served by the backend
 scripts/rag/           Index builder, search, and command-line tutor (reused by the backend)
+scripts/eval/          Retrieval audit and structured-output checks
 scripts/openjlpt/      OpenJLPT-Malay preparation and validation
 scripts/wjtsentdil/    WJTSentDiL subset preparation and validation
+notebooks/             BERT sentence-difficulty training notebook (Google Colab)
 tests/                 Automated tests
 docs/                  Setup and running guides
+data/eval/             The 10 evaluation cases
+data/supplementary/    The supplementary grammar rule and its retrieval chunk
 data/                  Dataset notes (processed data, indexes, and logs are not in Git)
 ```
 
@@ -124,10 +142,11 @@ OpenJLPT
   → Romaji added to example sentences
   → Vocabulary / grammar masters and retrieval chunks
   → Published OpenJLPT-Malay release
-  → Embedding and SQLite vector index (main grammar entries only)
+  → Embedding and SQLite vector index (main grammar entries + 1 supplementary rule)
   → RAG retrieval and Malay explanations (command-line prototype)
   → Local web app: search, ask, and answer logging (bare ask page)
-  → Tiered scaffolding in the web tutor [next]
+  → Query rewriting for retrieval (3/10 → 8/10 on the evaluation cases)
+  → Tiered scaffolding in the web tutor [in progress: Tier 1 endpoint done]
   → Vocabulary retrieval [planned]
 
 WJTSentDiL
@@ -135,9 +154,9 @@ WJTSentDiL
   → Conservative exclusions and validation
   → Content-safety cleanup (147 rows removed)
   → Published 99,381-sentence subset
-  → Japanese BERT fine-tuning [next]
+  → Japanese BERT fine-tuning on Google Colab [done: 87.6% test accuracy on silver labels]
+  → Connection to the web app as a level check [planned]
   → Independent evaluation [planned]
-  → Integration with learner-response assessment [planned]
 ```
 
 ## Development Roadmap
@@ -145,8 +164,8 @@ WJTSentDiL
 1. ~~Embed and index the OpenJLPT grammar retrieval chunks.~~ Done for the 526 main grammar entries; vocabulary is not indexed yet.
 2. ~~Build a command-line RAG prototype.~~ Done; retrieval quality has not been formally evaluated yet.
 3. ~~Wrap the RAG pipeline in a local web application (FastAPI backend, static frontend).~~ Done as a bare version: search and ask endpoints, one ask page, and answer logging. Answer quality has not been evaluated yet.
-4. Design adaptive scaffolding (tiered hints before full correction) using learner responses and performance.
-5. Fine-tune and evaluate a Japanese BERT sentence-difficulty classifier using Google Colab as the training environment; run inference locally on CPU.
+4. Build tiered scaffolding (general cue → specific cue → full correction) driven by the learner's attempts. In progress: the tier logic, answer judge, leak guard, and the Tier 1 endpoint are done; Tiers 2–3 and the practice screen are next.
+5. ~~Fine-tune and evaluate a Japanese BERT sentence-difficulty classifier using Google Colab as the training environment.~~ Training and the held-out test are done; running it locally on CPU inside the app is next.
 6. Add Japanese text, Romaji, and Japanese Text-to-Speech using VOICEVOX.
 7. Build a lecturer evaluation mode and evaluate the completed prototype.
 

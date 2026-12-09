@@ -1,12 +1,24 @@
-# Running the Web App (Phase 1)
+# Running the Web App
 
 How to start the local web tutor. For building the grammar index and the command-line
 scripts, see [RAG_SETUP.md](RAG_SETUP.md).
 
+## New device: everything in order
+
+1. Install Python and [Ollama](https://ollama.com), then clone the repository.
+2. Create the virtual environment and install the packages (section 1 below).
+3. Pull the two models (section 1 below).
+4. Download `grammar.rag.jsonl` (RAG_SETUP.md, step 3.1).
+5. Build **both** indexes: the main one (step 3.2) and the supplementary one (step 3.3).
+6. Run the tests: `.venv\Scripts\python.exe -m unittest discover -s tests` (all should pass).
+7. Start the app (section 2 below) and open `/api/health`: the index should show 527 entries
+   (526 main + 1 supplementary).
+
 ## 1. One-time setup
 
-Requirements: Windows 10/11, Python 3.10+, [Ollama](https://ollama.com), and the grammar
-index already built (`data/indexes/grammar.sqlite3`, see RAG_SETUP.md).
+Requirements: Windows 10/11, Python 3.10+, [Ollama](https://ollama.com), and both grammar
+indexes already built (`data/indexes/grammar.sqlite3` and `grammar_extra.sqlite3`, see
+RAG_SETUP.md).
 
 Development uses Python 3.15.1. There, `uvicorn[standard]` does not install (its `pyyaml`
 dependency does not build), so plain `uvicorn` is used.

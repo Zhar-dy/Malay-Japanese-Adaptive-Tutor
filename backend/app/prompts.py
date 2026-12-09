@@ -69,6 +69,11 @@ Medan JSON: attempt_is_correct, error_focus, message, corrected_ja, translation_
 STRICT_LINE = ("PENTING: jawapan anda sebelum ini mendedahkan jawapan. Jangan tulis ayat yang "
                "betul atau mana-mana bahagiannya. Beri petunjuk sahaja.")
 
+# Case items only: the case's own learner sentence was validated as an error, so the model must
+# not confirm it (it is often grammatical in another context, e.g. 私が学生です).
+KNOWN_WRONG_LINE = ("Cubaan ini telah disahkan SALAH untuk maksud dan konteks ini. Tetapkan "
+                    "attempt_is_correct = false dan tulis balasan mengikut tahap bantuan.")
+
 # Fixed replies: no AI call, so no [S#] markers.
 CONFIRM_REFERENCE_MS = "Betul! Ayat anda sepadan dengan jawapan rujukan."
 NEUTRAL_HINT_MS = ("Semak semula ayat anda bahagian demi bahagian: susunan kata, partikel dan "
@@ -92,9 +97,11 @@ def tier_schema(tier):
     return {"type": "object", "properties": properties, "required": required}
 
 def practice_messages(tier, intended_meaning, attempt, previous_attempts, previous_hint,
-                      sources, explain_lang="ms", strict=False):
+                      sources, explain_lang="ms", strict=False, known_wrong=False):
     """System = base prompt + the CURRENT tier's instruction only; user = one JSON snapshot."""
     system = PRACTICE_SYSTEM_PROMPT + TIER_INSTRUCTIONS[tier] + "\n"
+    if known_wrong:
+        system += KNOWN_WRONG_LINE + "\n"
     if strict:
         system += STRICT_LINE + "\n"
     if explain_lang == "en":

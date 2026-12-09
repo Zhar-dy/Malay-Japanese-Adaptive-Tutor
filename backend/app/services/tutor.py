@@ -67,10 +67,12 @@ def parse_tier_reply(text, tier):
 
 
 def practice_turn(settings, *, tier, intended_meaning, attempt, previous_attempts,
-                  previous_hint, sources, explain_lang="ms", seed=None, strict=False):
+                  previous_hint, sources, explain_lang="ms", seed=None, strict=False,
+                  known_wrong=False):
     """Ask the model for ONE reply at this tier. A bad reply is reported, never raised."""
     messages = prompts.practice_messages(tier, intended_meaning, attempt, previous_attempts,
-                                         previous_hint, sources, explain_lang, strict)
+                                         previous_hint, sources, explain_lang, strict,
+                                         known_wrong)
     options = dict(ASK_OPTIONS, num_predict=NUM_PREDICT[tier])
     if seed is not None:
         options["seed"] = seed  # only when given: same seed + same input = same reply
@@ -95,6 +97,10 @@ def practice_turn(settings, *, tier, intended_meaning, attempt, previous_attempt
         warnings.append("unparsed_output")
         data = {"message": result["answer"]}
         verdict = {"attempt_is_correct": False, "judged_by": "unparsed", "error_focus": None}
+    elif known_wrong:
+        # The case says this sentence is wrong; keep what the model said as data.
+        verdict = {"attempt_is_correct": False, "judged_by": "case",
+                   "error_focus": data["error_focus"], "llm_said_correct": data["attempt_is_correct"]}
     else:
         verdict = {"attempt_is_correct": data["attempt_is_correct"], "judged_by": "llm",
                    "error_focus": data["error_focus"]}

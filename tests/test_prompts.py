@@ -61,6 +61,11 @@ class PracticeMessagesTest(unittest.TestCase):
     def test_strict_adds_strict_line(self):
         self.assertIn(prompts.STRICT_LINE, build(strict=True)[0]["content"])
         self.assertNotIn(prompts.STRICT_LINE, build()[0]["content"])
-        
+
+    def test_known_wrong_adds_its_line(self):
+        self.assertIn(prompts.KNOWN_WRONG_LINE, build(known_wrong=True)[0]["content"])
+        self.assertNotIn(prompts.KNOWN_WRONG_LINE, build()[0]["content"])
+
+
 if __name__ == "__main__":
     unittest.main()

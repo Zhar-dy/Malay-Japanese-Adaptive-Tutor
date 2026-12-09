@@ -77,6 +77,13 @@ class PracticeTurnTest(unittest.TestCase):
         self.turn(seed=42)
         self.assertEqual(self.chat_payload()["options"]["seed"], 42)
 
+    def test_known_wrong_overrides_a_correct_verdict(self):
+        self.reply = json.dumps(dict(HINT, attempt_is_correct=True), ensure_ascii=False)
+        verdict = self.turn(known_wrong=True)["verdict"]
+        self.assertFalse(verdict["attempt_is_correct"])
+        self.assertEqual(verdict["judged_by"], "case")
+        self.assertTrue(verdict["llm_said_correct"])   # what the model said is kept
+
     def test_deterministic_solved_makes_no_model_call(self):
         result = tutor.deterministic_solved(CASE)
         self.assertEqual(self.calls, [])

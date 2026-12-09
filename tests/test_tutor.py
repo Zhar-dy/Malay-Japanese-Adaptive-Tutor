@@ -96,6 +96,63 @@ class ParseTierReplyTest(unittest.TestCase):
     def test_tier_3_needs_corrected_sentence(self):
         self.assertIsNone(tutor.parse_tier_reply(json.dumps(HINT), 3))
 
+CASE_01 = {"intended_meaning_ms": "Saya makan nasi.",
+           "accepted_answers_ja": ["私はご飯を食べます。"], "leak_patterns_ja": None}
+LEAK = dict(HINT, message="Ayat yang betul: 私はご飯を食べます。 [S1]")
 
+
+class GuardedTurnTest(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        self.replies = []                   # one reply per chat call, in order
+        patch = mock.patch("backend.app.ollama_client.call", side_effect=self.fake_ollama)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def fake_ollama(self, base_url, endpoint, payload=None, timeout=300):
+        self.calls.append((endpoint, payload))
+        if endpoint == "tags":
+            return {"models": [{"name": SETTINGS.llm_model, "digest": "llm-digest"}]}
+        content = json.dumps(self.replies.pop(0), ensure_ascii=False)
+        return {"model": SETTINGS.llm_model, "message": {"content": content},
+                "done_reason": "stop", "eval_count": 30, "prompt_eval_count": 900}
+
+    def guarded(self, case=CASE_01, tier=1):
+        return tutor.guarded_turn(
+            SETTINGS, case, tier=tier, intended_meaning="Saya makan nasi.",
+            attempt="私は食べますご飯を。", previous_attempts=[], previous_hint="", sources=SOURCES)
+
+    def chat_count(self):
+        return sum(1 for endpoint, _ in self.calls if endpoint == "chat")
+
+    def test_clean_reply_needs_one_call(self):
+        self.replies = [HINT]
+        guard = self.guarded()["guard"]
+        self.assertTrue(guard["leak_checked"])
+        self.assertFalse(guard["leak_detected"])
+        self.assertEqual(self.chat_count(), 1)
+
+    def test_leak_then_clean_is_regenerated_strictly(self):
+        self.replies = [LEAK, HINT]
+        reply = self.guarded()
+        self.assertTrue(reply["guard"]["regenerated"])
+        self.assertFalse(reply["guard"]["replaced"])
+        self.assertEqual(reply["message"], HINT["message"])
+        second_system = [p for e, p in self.calls if e == "chat"][1]["messages"][0]["content"]
+        self.assertIn(prompts.STRICT_LINE, second_system)
+
+    def test_two_leaks_use_the_neutral_hint(self):
+        self.replies = [LEAK, LEAK]
+        reply = self.guarded()
+        self.assertTrue(reply["guard"]["replaced"])
+        self.assertEqual(reply["message"], prompts.NEUTRAL_HINT_MS)
+        self.assertEqual(self.chat_count(), 2)
+
+    def test_item_without_case_is_not_checked(self):
+        self.replies = [LEAK]
+        reply = self.guarded(case=None)
+        self.assertFalse(reply["guard"]["leak_checked"])
+        self.assertEqual(self.chat_count(), 1)
+        
 if __name__ == "__main__":
     unittest.main()

@@ -4,6 +4,7 @@ import threading
 import time
 
 from backend.app import ollama_client, prompts, rag_adapter
+from backend.app.services import judge
 
 # Same sampling values as scripts/rag/ask_grammar_tutor.py.
 # Careful: this "top_k" is the MODEL's word choice (20 candidate words),
@@ -137,3 +138,36 @@ def deterministic_solved(case):
         "prompt_eval_count": None,
         "generate_ms": 0,
     }
+
+def guarded_turn(settings, case, **turn_args):
+    """practice_turn() plus the leak guard: a Tier 1-2 hint must not give away a case's answer.
+
+    turn_args are practice_turn()'s keyword arguments (tier=..., attempt=..., ...).
+    On a leak: ask once more with strict=True; if it leaks again, use the fixed neutral hint.
+    """
+    guard = {"leak_checked": False, "leak_detected": False, "matched_pattern": None,
+             "regenerated": False, "replaced": False}
+    reply = practice_turn(settings, **turn_args)
+    reply["guard"] = guard
+
+    # Nothing to guard: no known answer, the full correction is allowed, or the attempt is solved.
+    if case is None or turn_args["tier"] >= 3 or reply["verdict"]["attempt_is_correct"]:
+        return reply
+
+    guard["leak_checked"] = True
+    patterns = judge.leak_patterns(case)
+    leak = judge.find_leak(reply["message"], patterns)
+    if leak is None:
+        return reply
+
+    # Leak: record it (it is an evaluation finding), then try once more, stricter.
+    guard.update(leak_detected=True, matched_pattern=leak, regenerated=True)
+    first_ms = reply["generate_ms"]
+    reply = practice_turn(settings, **dict(turn_args, strict=True))
+    reply["guard"] = guard
+    reply["generate_ms"] += first_ms  # the learner waited for both calls
+
+    if judge.find_leak(reply["message"], patterns) is not None:
+        reply["message"] = prompts.NEUTRAL_HINT_MS
+        guard["replaced"] = True
+    return reply

@@ -99,6 +99,13 @@ def create_session(db_path, *, mode, learner_level, explain_lang):
     return session_id
 
 
+def session_exists(db_path, session_id):
+    """True if a session with this id was saved before."""
+    with closing(sqlite3.connect(db_path)) as db:
+        row = db.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    return row is not None
+
+
 def create_item(db_path, *, session_id, case_id, intended_meaning, sources, retrieval):
     """One sentence the learner works on. Starts as status "new", tier 0. Returns its id."""
     item_id = new_id()

@@ -28,7 +28,8 @@ Everything runs on the local machine. Retrieval covers grammar only for now; voc
 
 - **Retrieval on the 10 evaluation cases:** the relevant grammar rule was found for 3 of 10 cases with plain similarity search, and for 8 of 10 after adding query rewriting and the supplementary rule. This is the author's own marking on the project's 10 cases, not a general benchmark.
 - **BERT sentence-difficulty classifier:** 87.6% accuracy and 0.876 macro-F1 on the 9,945-sentence held-out test split (98.6% within one level). The labels are silver labels from the upstream classifier, so this measures agreement with those labels, not with human JLPT judgements.
-- Tutor answer quality and the scaffolding have not been formally evaluated yet; an expert evaluation with a Japanese-language lecturer is planned.
+- **Manual scaffolding run (5 of the 10 cases, author's own marking):** every case went Tier 1 → Tier 2 → Tier 3 as designed, the leak guard found no leaked answers, and a correct answer was confirmed in about 3 seconds without calling the model. The corrected sentence at Tier 3 was right in 5 of 5 cases (it is the validated answer), but the model's explanation of the error was wrong in 2 of 5, and Tier 2 cited no source in 3 of 5. A reply takes about 20–60 seconds on a 4 GB GPU.
+- Tutor answer quality has not been formally evaluated yet; an expert evaluation with a Japanese-language lecturer is planned.
 
 ## Getting Started
 

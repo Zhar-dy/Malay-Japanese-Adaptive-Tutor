@@ -68,6 +68,9 @@ class TransformersPredictor:
     def __init__(self, folder):
         import torch  # heavy imports only when the model is really used
         from transformers import AutoModelForSequenceClassification, AutoTokenizer
+        from transformers.utils import logging as hf_logging
+
+        hf_logging.disable_progress_bar()  # no "Loading weights" bar in the server log
 
         self._torch = torch
         self.tokenizer = AutoTokenizer.from_pretrained(folder)
@@ -129,6 +132,12 @@ class LevelEstimator:
                 except Exception as exc:  # a broken export must not break the tutor
                     self._load_error = f"Model failed to load: {exc}"
         return self._predictor
+
+    def warm_up(self):
+        """Load the model in a background thread (about 8 s on CPU), so the first practice
+        turn does not wait for it. Does nothing when the model or libraries are missing."""
+        if self.unavailable_reason() is None and self._predictor is None:
+            threading.Thread(target=self._get_predictor, name="level-warm-up", daemon=True).start()
 
     def estimate(self, text):
         """One sentence → the /api/level answer."""

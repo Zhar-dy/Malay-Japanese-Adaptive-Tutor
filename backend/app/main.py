@@ -24,8 +24,9 @@ async def lifespan(app):
     app.state.settings = settings
     store.init_db(settings.app_db_path)
     app.state.cases = cases.load_cases()
-    # The BERT level check loads its model on first use, so startup stays fast.
+    # The BERT level check loads its model in the background, so startup stays fast.
     app.state.level = level.LevelEstimator(settings.classifier_dir)
+    app.state.level.warm_up()
     try:
         app.state.index_info, app.state.entries = rag_adapter.load_index(settings.index_path)
         app.state.entries = app.state.entries + rag_adapter.load_extra_entries(settings.extra_index_path, app.state.index_info)

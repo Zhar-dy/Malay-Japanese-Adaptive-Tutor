@@ -93,6 +93,20 @@ class EstimatorTests(unittest.TestCase):
         self.assertEqual(FakePredictor.loads, 1)
         self.assertTrue(estimator.status()["loaded"])
 
+    def test_warm_up_loads_in_the_background(self):
+        estimator = self.estimator(make_model_dir(self.tmp.name))
+        estimator.warm_up()
+        for thread in level.threading.enumerate():
+            if thread.name == "level-warm-up":
+                thread.join(5)
+        self.assertEqual(FakePredictor.loads, 1)
+        self.assertTrue(estimator.status()["loaded"])
+
+    def test_warm_up_without_model_does_nothing(self):
+        estimator = self.estimator(Path(self.tmp.name) / "nothing")
+        estimator.warm_up()
+        self.assertEqual(FakePredictor.loads, 0)
+
     def test_colab_final_subfolder_is_found(self):
         estimator = self.estimator(make_model_dir(self.tmp.name, "final"))
         self.assertTrue(estimator.estimate("本です")["available"])

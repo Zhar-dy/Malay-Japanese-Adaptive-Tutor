@@ -2,7 +2,7 @@
 from fastapi import APIRouter, HTTPException, Request
 
 from backend.app import rag_adapter
-from backend.app.schemas import PracticeResponse, PracticeStartRequest
+from backend.app.schemas import PracticeResponse, PracticeStartRequest, PracticeTurnRequest
 from backend.app.services import cases, judge, rewrite, romaji, scaffold, store, tutor
 from backend.app.services.retrieval import ollama_errors, retrieve
 
@@ -13,6 +13,8 @@ LEVEL_ESTIMATE = {
     "learner_input": {"available": False, "reason": "classifier not installed"},
     "tutor_output": None,
 }
+NO_GUARD = {"leak_checked": False, "leak_detected": False, "matched_pattern": None,
+            "regenerated": False, "replaced": False}
 
 
 def practice_inputs(body, case):
@@ -44,7 +46,27 @@ def rewrite_and_merge(request, meaning, attempt, levels, hits, top_k):
     return rewrite.merge_hits(hit_lists, top_k), points, ms
 
 
-def sentence_for(state, reply, attempt):
+def get_reply(settings, case, state, event, attempt, **turn_args):
+    """One reply for this event: the fixed "Betul!" on a reference match, otherwise the model
+    at the next tier (with the leak guard)."""
+    if event == "attempt" and case is not None and judge.matches_reference(
+            attempt, case["accepted_answers_ja"]):
+        return dict(tutor.deterministic_solved(case), guard=dict(NO_GUARD))
+
+    # Known wrong: a case's own learner sentence, or "help" (the last attempt was already
+    # judged wrong). The model is told so and may not overrule it.
+    known_wrong = event == "help" or (case is not None and judge.normalise(attempt)
+                                      == judge.normalise(case["learner_input_ja"]))
+    with ollama_errors():
+        reply = tutor.guarded_turn(settings, case, tier=scaffold.tier_if_wrong(state),
+                                   attempt=attempt, known_wrong=known_wrong, **turn_args)
+    if event == "help":  # nothing new to judge
+        reply["verdict"] = {"attempt_is_correct": False, "judged_by": "not_judged",
+                            "error_focus": reply["verdict"]["error_focus"]}
+    return reply
+
+
+def sentence_for(state, reply, attempt, case):
     """Tier 3: the corrected sentence. Solved: the learner's own sentence. Otherwise None."""
     if state.status == "solved":
         ja = attempt
@@ -54,13 +76,81 @@ def sentence_for(state, reply, attempt):
         return None
     if not ja:
         return None  # e.g. an unparsed Tier 3 reply: no sentence to show
-    return {"ja": ja, **romaji.to_romaji(ja), "ms": reply["translation_ms"]}
+    ms = reply["translation_ms"] or (case["intended_meaning_ms"] if case else None)
+    return {"ja": ja, **romaji.to_romaji(ja), "ms": ms}
+
+
+def play_turn(request, *, item, case, event, attempt, meaning, previous_attempts,
+              previous_hint, explain_lang, seed, timing):
+    """Shared by /start and /turn: reply → move the tier → save → response.
+
+    If generation fails, the failed turn is saved and the tier does NOT move.
+    """
+    settings = request.app.state.settings
+    db_path = settings.app_db_path
+    state = scaffold.ItemState(item["status"], item["tier"], item["solved_at_tier"])
+    if state.status in ("solved", "revealed"):
+        raise HTTPException(409, f"This item is already {state.status}.")
+    if event == "help" and state.status == "new":
+        raise HTTPException(409, "Send an attempt before asking for help.")
+
+    learner_text = attempt if event == "attempt" else None  # help adds no new sentence
+    try:
+        reply = get_reply(settings, case, state, event, attempt,
+                          intended_meaning=meaning, previous_attempts=previous_attempts,
+                          previous_hint=previous_hint, sources=item["sources"],
+                          explain_lang=explain_lang, seed=seed)
+    except HTTPException as exc:
+        store.add_turn(db_path, item["id"], event=event, learner_text=learner_text,
+                       tier=state.tier, response={"error": exc.detail}, seed=seed)
+        raise
+
+    # The backend (not the model) moves the tier.
+    state = scaffold.advance(state, event, correct=reply["verdict"]["attempt_is_correct"])
+    sentence = sentence_for(state, reply, attempt, case)
+    timing["generate"] = reply["generate_ms"]
+
+    store.add_turn(
+        db_path, item["id"], event=event, learner_text=learner_text,
+        tier=state.tier, verdict=reply["verdict"], prompt=reply["messages"],
+        raw_output=reply["raw_output"],
+        response={"message": reply["message"], "sentence": sentence,
+                  "generated_by": reply["generated_by"]},
+        guard=reply["guard"], level=LEVEL_ESTIMATE, warnings=reply["warnings"],
+        model=reply["model"], model_digest=reply["model_digest"], seed=seed,
+        eval_count=reply["eval_count"], timing=timing)
+    store.update_item(db_path, item["id"], status=state.status, tier=state.tier,
+                      solved_at_tier=state.solved_at_tier)
+
+    return {
+        "session_id": item["session_id"],
+        "item_id": item["id"],
+        "status": state.status,
+        "tier": state.tier,
+        "tier_label": scaffold.TIER_LABELS.get(state.tier),
+        "bloom": scaffold.BLOOM_LABELS.get(state.tier),
+        "verdict": reply["verdict"],
+        "message": reply["message"],
+        "sentence": sentence,
+        "sources": item["sources"],
+        "retrieval": item["retrieval"],
+        "level_estimate": LEVEL_ESTIMATE,
+        "generated_by": reply["generated_by"],
+        "guard": reply["guard"],
+        "warnings": reply["warnings"],
+        "truncated": reply["truncated"],
+        "model": reply["model"],
+        "model_digest": reply["model_digest"],
+        "seed": seed,
+        "timing_ms": timing,
+        "eval_count": reply["eval_count"],
+        "prompt_eval_count": reply["prompt_eval_count"],
+    }
 
 
 @router.post("/start", response_model=PracticeResponse)
 def start(body: PracticeStartRequest, request: Request):
-    settings = request.app.state.settings
-    db_path = settings.app_db_path
+    db_path = request.app.state.settings.app_db_path
 
     case = None
     if body.case_id is not None:
@@ -71,86 +161,65 @@ def start(body: PracticeStartRequest, request: Request):
         raise HTTPException(404, f"Unknown session_id: {body.session_id}")
     meaning, attempt = practice_inputs(body, case)
 
-    # 1. Retrieve ONCE. These sources stay pinned for every tier of this item.
+    # Retrieve ONCE. These sources stay pinned for every tier of this item.
     query = meaning + "\n" + attempt
     levels, hits, timing = retrieve(request, query, body.learner_level, body.level_mode, body.top_k)
-    solved_by_reference = case is not None and judge.matches_reference(
-        attempt, case["accepted_answers_ja"])
     points = []
-    if not solved_by_reference:  # a correct answer needs no grammar point (and no model call)
+    if not (case is not None and judge.matches_reference(attempt, case["accepted_answers_ja"])):
+        # A correct answer needs no grammar point (and no model call).
         hits, points, timing["rewrite"] = rewrite_and_merge(
             request, meaning, attempt, levels, hits, body.top_k)
     sources = [rag_adapter.format_hit(n, hit) for n, hit in enumerate(hits, start=1)]
     retrieval = {"query": query, "grammar_points": points, "level_filter": levels,
                  "level_mode": body.level_mode, "top_k": body.top_k}
 
-    # 2. Save the session and the item before generating, so a failed turn can be logged.
+    # Save the session and the item before generating, so a failed turn can be logged.
     session_id = body.session_id or store.create_session(
         db_path, mode="evaluation" if case else "practice",
         learner_level=body.learner_level, explain_lang=body.explain_lang)
     item_id = store.create_item(db_path, session_id=session_id, case_id=body.case_id,
                                 intended_meaning=meaning, sources=sources, retrieval=retrieval)
 
-    # 3. Judge and reply: reference match → fixed reply; otherwise the model at Tier 1.
-    state = scaffold.ItemState()
-    if solved_by_reference:
-        reply = tutor.deterministic_solved(case)
-        reply["guard"] = {"leak_checked": False, "leak_detected": False, "matched_pattern": None,
-                          "regenerated": False, "replaced": False}
-    else:
-        # A case's own learner sentence is wrong by definition (the model may not overrule it).
-        known_wrong = case is not None and judge.normalise(attempt) == judge.normalise(
-            case["learner_input_ja"])
-        try:
-            with ollama_errors():
-                reply = tutor.guarded_turn(
-                    settings, case, tier=scaffold.tier_if_wrong(state), intended_meaning=meaning,
-                    attempt=attempt, previous_attempts=[], previous_hint="", sources=sources,
-                    explain_lang=body.explain_lang, seed=body.seed, known_wrong=known_wrong)
-        except HTTPException as exc:
-            # Log the failed turn; the item stays "new" at tier 0.
-            store.add_turn(db_path, item_id, event="attempt", learner_text=attempt,
-                           tier=state.tier, response={"error": exc.detail}, seed=body.seed)
-            raise
+    return play_turn(request, item=store.get_item(db_path, item_id), case=case, event="attempt",
+                     attempt=attempt, meaning=meaning, previous_attempts=[], previous_hint="",
+                     explain_lang=body.explain_lang, seed=body.seed, timing=timing)
 
-    # 4. The backend (not the model) moves the tier.
-    state = scaffold.advance(state, "attempt", correct=reply["verdict"]["attempt_is_correct"])
-    sentence = sentence_for(state, reply, attempt)
-    timing["generate"] = reply["generate_ms"]
 
-    # 5. Save the turn and the new item state.
-    store.add_turn(
-        db_path, item_id, event="attempt", learner_text=attempt, tier=state.tier,
-        verdict=reply["verdict"], prompt=reply["messages"], raw_output=reply["raw_output"],
-        response={"message": reply["message"], "sentence": sentence,
-                  "generated_by": reply["generated_by"]},
-        guard=reply["guard"], level=LEVEL_ESTIMATE, warnings=reply["warnings"],
-        model=reply["model"], model_digest=reply["model_digest"], seed=body.seed,
-        eval_count=reply["eval_count"], timing=timing)
-    store.update_item(db_path, item_id, status=state.status, tier=state.tier,
-                      solved_at_tier=state.solved_at_tier)
+@router.post("/{item_id}/turn", response_model=PracticeResponse)
+def turn(item_id: str, body: PracticeTurnRequest, request: Request):
+    """The next step on an item: a new attempt, or "help" (go one tier up)."""
+    item = store.get_item(request.app.state.settings.app_db_path, item_id)
+    if item is None:
+        raise HTTPException(404, f"Unknown item_id: {item_id}")
+    case = cases.get_case(request.app.state.cases, item["case_id"]) if item["case_id"] else None
 
-    return {
-        "session_id": session_id,
-        "item_id": item_id,
-        "status": state.status,
-        "tier": state.tier,
-        "tier_label": scaffold.TIER_LABELS.get(state.tier),
-        "bloom": scaffold.BLOOM_LABELS.get(state.tier),
-        "verdict": reply["verdict"],
-        "message": reply["message"],
-        "sentence": sentence,
-        "sources": sources,
-        "retrieval": retrieval,
-        "level_estimate": LEVEL_ESTIMATE,
-        "generated_by": reply["generated_by"],
-        "guard": reply["guard"],
-        "warnings": reply["warnings"],
-        "truncated": reply["truncated"],
-        "model": reply["model"],
-        "model_digest": reply["model_digest"],
-        "seed": body.seed,
-        "timing_ms": timing,
-        "eval_count": reply["eval_count"],
-        "prompt_eval_count": reply["prompt_eval_count"],
-    }
+    # The learner's earlier attempts (in order, no repeats) and the last hint they saw.
+    attempts = []
+    for old in item["turns"]:
+        if old["event"] == "attempt" and old["learner_text"] and old["learner_text"] not in attempts:
+            attempts.append(old["learner_text"])
+    hints = [old["response"]["message"] for old in item["turns"]
+             if old["response"] and "message" in old["response"]]
+    seeds = [old["seed"] for old in item["turns"] if old["seed"] is not None]
+
+    if body.event == "attempt":
+        attempt, previous = body.attempt_ja, attempts
+    else:  # help: explain the latest attempt again, one tier up
+        if not attempts:
+            raise HTTPException(409, "Send an attempt before asking for help.")
+        attempt, previous = attempts[-1], attempts[:-1]
+
+    return play_turn(request, item=item, case=case, event=body.event, attempt=attempt,
+                     meaning=item["intended_meaning"], previous_attempts=previous,
+                     previous_hint=hints[-1] if hints else "",
+                     explain_lang=item["session"]["explain_lang"],
+                     seed=seeds[0] if seeds else None, timing={})
+
+
+@router.get("/{item_id}")
+def get_item(item_id: str, request: Request):
+    """The item (status, tier, sources, retrieval) and all its turns in order."""
+    item = store.get_item(request.app.state.settings.app_db_path, item_id)
+    if item is None:
+        raise HTTPException(404, f"Unknown item_id: {item_id}")
+    return item

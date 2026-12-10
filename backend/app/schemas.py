@@ -72,6 +72,17 @@ class PracticeStartRequest(BaseModel):
         return self
 
 
+class PracticeTurnRequest(BaseModel):
+    event: Literal["attempt", "help"]          # "help" = I'm still stuck, no new sentence
+    attempt_ja: Optional[str] = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def attempt_needs_text(self):
+        if self.event == "attempt" and not (self.attempt_ja or "").strip():
+            raise ValueError("an attempt needs attempt_ja")
+        return self
+
+
 class Verdict(BaseModel):
     attempt_is_correct: bool
     judged_by: Literal["reference", "llm", "case", "unparsed", "not_judged"]

@@ -50,6 +50,7 @@ REWRITE_REPLY = json.dumps({"grammar_points": [
     {"category": "word_order", "pattern": "語順", "name_en": "verb at the end"}]}, ensure_ascii=False)
 HINT = {"attempt_is_correct": False, "error_focus": "word_order",
         "message": "Semak kedudukan kata kerja. Di mana ia patut berada?"}
+TIER3_FIELDS = {"corrected_ja": "私はご飯を食べます。", "translation_ms": "Saya makan nasi."}
 
 
 class ApiTest(unittest.TestCase):
@@ -99,7 +100,10 @@ class ApiTest(unittest.TestCase):
             elif "attempt_is_correct" in properties:                 # a practice tier
                 if self.practice_down:
                     raise error.URLError("connection refused")
-                content = json.dumps(self.practice_reply, ensure_ascii=False)
+                reply = dict(self.practice_reply)
+                if "corrected_ja" in properties:                     # Tier 3 schema
+                    reply.update(TIER3_FIELDS)
+                content = json.dumps(reply, ensure_ascii=False)
             return {
                 "model": self.settings.llm_model,
                 "message": {"role": "assistant", "content": content},
@@ -283,6 +287,77 @@ class ApiTest(unittest.TestCase):
         self.assertEqual((status, tier), ("new", 0))
         turn = store.get_item(self.db_path, item_id)["turns"][0]
         self.assertIn("Ollama", turn["response"]["error"])
+
+    # ---------- /api/practice/{item_id}/turn and GET ----------
+
+    def turn(self, item_id, **body):
+        return self.client.post(f"/api/practice/{item_id}/turn", json=body)
+
+    def test_help_twice_goes_to_tier_3_and_reveals_the_sentence(self):
+        item_id = self.start(intended_meaning="Saya makan nasi.", attempt_ja="私は食べますご飯を。").json()["item_id"]
+        second = self.turn(item_id, event="help").json()
+        self.assertEqual((second["status"], second["tier"], second["tier_label"]),
+                         ("in_progress", 2, "Petunjuk 2"))
+        self.assertEqual(second["verdict"]["judged_by"], "not_judged")
+        self.assertIsNone(second["sentence"])
+        third = self.turn(item_id, event="help").json()
+        self.assertEqual((third["status"], third["tier"]), ("revealed", 3))
+        self.assertEqual(third["sentence"]["ja"], "私はご飯を食べます。")
+        self.assertEqual(third["sentence"]["ms"], "Saya makan nasi.")
+        self.assertTrue(third["sentence"]["romaji"])
+        self.assertEqual(third["sources"], second["sources"])   # pinned for the whole item
+
+    def test_turn_sends_previous_attempts_and_last_hint(self):
+        item_id = self.start(intended_meaning="Saya makan nasi.", attempt_ja="私は食べますご飯を。").json()["item_id"]
+        self.turn(item_id, event="attempt", attempt_ja="私はご飯食べます。")
+        snapshot = json.loads(self.chat_calls()[-1]["messages"][1]["content"])
+        self.assertEqual(snapshot["tier"], 2)
+        self.assertEqual(snapshot["learner_attempt"], "私はご飯食べます。")
+        self.assertEqual(snapshot["previous_attempts"], ["私は食べますご飯を。"])
+        self.assertEqual(snapshot["previous_hint"], HINT["message"])
+
+    def test_case_attempt_with_accepted_answer_is_solved_at_current_tier(self):
+        item_id = self.start(case_id="case-01").json()["item_id"]
+        calls_before = len(self.chat_calls())
+        data = self.turn(item_id, event="attempt", attempt_ja="私はご飯を食べます").json()
+        self.assertEqual((data["status"], data["tier"]), ("solved", 1))
+        self.assertEqual(data["generated_by"], "deterministic")
+        self.assertEqual(len(self.chat_calls()), calls_before)   # no model call
+        self.assertEqual(store.get_item(self.db_path, item_id)["solved_at_tier"], 1)
+
+    def test_turn_on_revealed_item_is_409(self):
+        item_id = self.start(case_id="case-01").json()["item_id"]
+        self.turn(item_id, event="help")
+        self.turn(item_id, event="help")
+        self.assertEqual(self.turn(item_id, event="help").status_code, 409)
+        self.assertEqual(self.turn(item_id, event="attempt", attempt_ja="x").status_code, 409)
+
+    def test_attempt_without_text_is_422_and_unknown_item_is_404(self):
+        item_id = self.start(case_id="case-01").json()["item_id"]
+        self.assertEqual(self.turn(item_id, event="attempt").status_code, 422)
+        self.assertEqual(self.turn(item_id, event="attempt", attempt_ja="  ").status_code, 422)
+        self.assertEqual(self.turn("nope", event="help").status_code, 404)
+        self.assertEqual(self.client.get("/api/practice/nope").status_code, 404)
+
+    def test_ollama_down_during_turn_keeps_the_tier(self):
+        item_id = self.start(case_id="case-01").json()["item_id"]
+        self.practice_down = True
+        self.assertEqual(self.turn(item_id, event="help").status_code, 503)
+        item = store.get_item(self.db_path, item_id)
+        self.assertEqual((item["status"], item["tier"]), ("in_progress", 1))
+        self.assertIn("error", item["turns"][-1]["response"])
+        self.practice_down = False
+        self.assertEqual(self.turn(item_id, event="help").json()["tier"], 2)  # same button again
+
+    def test_get_returns_item_and_turns_in_order(self):
+        item_id = self.start(case_id="case-01").json()["item_id"]
+        self.turn(item_id, event="help")
+        self.turn(item_id, event="help")
+        data = self.client.get(f"/api/practice/{item_id}").json()
+        self.assertEqual(data["status"], "revealed")
+        self.assertEqual([t["n"] for t in data["turns"]], [1, 2, 3])
+        self.assertEqual([t["event"] for t in data["turns"]], ["attempt", "help", "help"])
+        self.assertEqual([t["tier"] for t in data["turns"]], [1, 2, 3])
 
 
 if __name__ == "__main__":

@@ -99,6 +99,7 @@ def play_turn(request, *, item, case, event, attempt, meaning, previous_attempts
         reply = get_reply(settings, case, state, event, attempt,
                           intended_meaning=meaning, previous_attempts=previous_attempts,
                           previous_hint=previous_hint, sources=item["sources"],
+                          grammar_points=item["retrieval"].get("grammar_points"),
                           explain_lang=explain_lang, seed=seed)
     except HTTPException as exc:
         store.add_turn(db_path, item["id"], event=event, learner_text=learner_text,

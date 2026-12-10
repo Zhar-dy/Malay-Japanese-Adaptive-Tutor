@@ -20,6 +20,11 @@ class TierSchemaTest(unittest.TestCase):
     def test_verdict_comes_first(self):
         self.assertEqual(list(prompts.tier_schema(1)["properties"])[0], "attempt_is_correct")
 
+    def test_tier_3_writes_the_sentence_before_the_message(self):
+        keys = list(prompts.tier_schema(3)["properties"])
+        self.assertLess(keys.index("corrected_ja"), keys.index("message"))
+        self.assertEqual(prompts.tier_schema(3)["required"], keys)
+
     def test_error_focus_allows_none(self):
         enum = prompts.tier_schema(1)["properties"]["error_focus"]["enum"]
         self.assertIn("none", enum)
@@ -47,8 +52,14 @@ class PracticeMessagesTest(unittest.TestCase):
     def test_user_message_is_json_with_expected_keys(self):
         data = json.loads(build()[1]["content"])
         self.assertEqual(set(data), {"tier", "intended_meaning", "learner_attempt",
-                                     "previous_attempts", "previous_hint", "reference_data"})
+                                     "likely_grammar_points", "previous_attempts",
+                                     "previous_hint", "reference_data"})
         self.assertEqual(data["reference_data"][0]["reference"], "S1")
+
+    def test_grammar_points_are_sent_in_order(self):
+        data = json.loads(build(grammar_points=["です (copula desu)", "は (topic particle)"])[1]["content"])
+        self.assertEqual(data["likely_grammar_points"], ["です (copula desu)", "は (topic particle)"])
+        self.assertEqual(json.loads(build()[1]["content"])["likely_grammar_points"], [])
 
     def test_long_previous_hint_is_cut(self):
         data = json.loads(build(previous_hint="a" * 500)[1]["content"])

@@ -315,6 +315,7 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(snapshot["learner_attempt"], "私はご飯食べます。")
         self.assertEqual(snapshot["previous_attempts"], ["私は食べますご飯を。"])
         self.assertEqual(snapshot["previous_hint"], HINT["message"])
+        self.assertEqual(snapshot["likely_grammar_points"], ["語順 (verb at the end)"])  # from start
 
     def test_case_attempt_with_accepted_answer_is_solved_at_current_tier(self):
         item_id = self.start(case_id="case-01").json()["item_id"]

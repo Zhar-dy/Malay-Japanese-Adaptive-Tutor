@@ -1,4 +1,5 @@
 """FastAPI entry point for the Malay-Japanese Adaptive Tutor."""
+import mimetypes
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -8,6 +9,11 @@ from backend.app import rag_adapter
 from backend.app.services import cases, store
 from backend.app.config import ROOT, load_settings
 from backend.app.routers import annotate, evalcases, health, practice, rag
+
+# Some Windows PCs map .js to text/plain in the registry, and browsers then block
+# the module script. Set the types here so the page works on any PC.
+mimetypes.add_type("application/javascript", ".js")
+mimetypes.add_type("text/css", ".css")
 
 settings = load_settings()
 

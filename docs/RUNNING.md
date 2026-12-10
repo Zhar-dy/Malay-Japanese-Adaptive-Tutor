@@ -52,14 +52,56 @@ Copy-Item .env.example .env
 
 | URL | What it is |
 | --- | --- |
-| http://127.0.0.1:8000/ | Ask page (Tanya tatabahasa) |
+| http://127.0.0.1:8000/ | The tutor page: practice chat (Latihan ayat) and grammar questions (Tanya tatabahasa) |
 | http://127.0.0.1:8000/docs | Interactive API documentation |
 | http://127.0.0.1:8000/api/health | Status of Ollama, the index, the classifier and VOICEVOX |
 
 Stop the server with `Ctrl + C`. Add `--reload` while developing so the server restarts
 when a `.py` file changes. Changes to `.env` need a manual restart.
 
-## 3. Settings (`.env`)
+## 3. Using the tutor page
+
+The top bar has four status dots, refreshed every minute (hover a dot for details):
+**Ollama** and **Indeks** must be green; **Pengelas** (the level classifier) and **VOICEVOX**
+are grey until Phase 3 and are not needed yet.
+
+**Latihan ayat (practice).** The page is set for N5 learners.
+
+1. Type what you want to say (Malay or English) and your Japanese sentence, choose the
+   explanation language, and press **Hantar cubaan** (or `Ctrl + Enter`).
+2. A wrong sentence gets **Petunjuk 1** (where to look). Send a new attempt, or press
+   **Saya masih keliru** to get the next hint without a new sentence: **Petunjuk 2** (the rule
+   and an example from the sources), then **Pembetulan penuh** (the correct sentence with
+   romaji and meaning). A correct sentence gets **Betul!**.
+3. Under each reply: who judged the sentence (`judged_by`), warnings, and the leak-guard
+   result. Click a `S1` chip to read that grammar source in the side panel.
+4. Once the item is solved or fully corrected, the buttons lock; press **Ayat baharu** for the
+   next sentence.
+
+A reply takes about 20–60 seconds on a 4 GB GPU (the first one of an item also runs query
+rewriting). A sentence typed by hand has no reference answer, so the model alone judges it;
+the 10 evaluation cases (`case_id` in the API) are judged against their validated answers.
+
+**Tanya tatabahasa (ask).** A free grammar question, answered from the grammar sources.
+
+Every turn, including failed ones, is saved in `data/app/tutor.sqlite3`. Read one item back
+with `GET /api/practice/{item_id}` (the `item_id` is in each practice response).
+
+## 4. Evaluation scripts
+
+Run from the project folder with Ollama open. Output goes to `data/app/eval_runs/`
+(git-ignored).
+
+```powershell
+# Which grammar rules retrieval finds for each of the 10 cases (no answer generation)
+.venv\Scripts\python.exe scripts\eval\audit_retrieval.py
+.venv\Scripts\python.exe scripts\eval\audit_retrieval.py --rewrite
+
+# Does the model return valid JSON for a scaffolding tier?
+.venv\Scripts\python.exe scripts\eval\check_structured_output.py --tier 1 --runs 3
+```
+
+## 5. Settings (`.env`)
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -70,18 +112,17 @@ when a `.py` file changes. Changes to `.env` need a manual restart.
 
 See `.env.example` for all settings.
 
-## 4. Run the tests
+## 6. Run the tests
 
-The API tests fake Ollama and the index, so they need neither:
+Most tests fake Ollama and the index, so they need neither:
 
 ```powershell
-.venv\Scripts\python.exe -m unittest tests/test_api.py -v
-.venv\Scripts\python.exe -m unittest tests/test_rag.py -v
+.venv\Scripts\python.exe -m unittest discover -s tests
 ```
 
 `test_rag.py` uses the real local index.
 
-## 5. Troubleshooting
+## 7. Troubleshooting
 
 | Problem | Likely cause and fix |
 | --- | --- |
@@ -90,3 +131,8 @@ The API tests fake Ollama and the index, so they need neither:
 | `/api/health` shows `"status": "degraded"` | Read the `ollama` and `index` parts of the response |
 | The first answer is slower than the next ones | The model is loading into memory. See `LLM_KEEP_ALIVE` |
 | `ImportError` on start | Check file names and that you started from the project folder |
+| The Ollama dot is amber | Ollama is running but a model is missing. Hover the dot, then `ollama pull` that model |
+| The page is blank and the console says the script was blocked (MIME type) | Restart the server: `main.py` sets the `.js`/`.css` types; an old server process may still be running |
+| `409` in practice mode | The item is already solved or fully corrected, or **Saya masih keliru** was pressed before any attempt. Press **Ayat baharu** |
+| A reply has the warning "No [S1]-style source markers" | The model did not cite a source. The hint may still be right; check it against the sources |
+| `/api/health` takes about 2 s | An old server: VOICEVOX now has its own 0.5 s timeout |

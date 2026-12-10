@@ -10,6 +10,9 @@ router = APIRouter(prefix="/api")
 
 # Health is checked often, so never wait long. (Generation uses 300 s; this uses 3.)
 TIMEOUT = 3
+# VOICEVOX runs on this PC and answers in milliseconds when open. When it is
+# closed, Windows retries the refused connection for about 2 s, so cut it short.
+VOICEVOX_TIMEOUT = 0.5
 
 
 def ollama_status(settings):
@@ -48,7 +51,7 @@ def classifier_status(settings):
 
 def voicevox_status(settings):
     try:
-        with urllib.request.urlopen(f"{settings.voicevox_url}/version", timeout=TIMEOUT) as response:
+        with urllib.request.urlopen(f"{settings.voicevox_url}/version", timeout=VOICEVOX_TIMEOUT) as response:
             return {"reachable": True, "version": json.load(response)}
     except (OSError, ValueError) as exc:
         return {"reachable": False, "error": str(exc)}

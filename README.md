@@ -14,13 +14,13 @@ The planned system combines Retrieval-Augmented Generation (RAG), Japanese sente
 | Query rewriting | Before searching, the model names the grammar points that are wrong or missing in the learner's sentence, and each is searched too | `backend/app/services/rewrite.py` |
 | Command-line tutor | Search the index, or ask a question and get a Malay explanation | `scripts/rag/` |
 | Web API | `POST /api/search` (retrieval only), `POST /api/ask` (retrieval and a Malay answer with `[S1]`-style citations), `GET /api/health` (status of Ollama, the index, and the optional parts), `GET /api/eval/cases` (the evaluation cases) | `backend/app/` |
-| Scaffolding (in progress) | `POST /api/practice/start`: checks the learner's sentence against reference answers, otherwise gives a Tier 1 hint. The tier is chosen by backend code, not by the model; a leak guard stops early hints from giving away the answer | `backend/app/routers/practice.py`, `backend/app/services/` |
+| Scaffolding | `POST /api/practice/start`, `POST /api/practice/{id}/turn` and `GET /api/practice/{id}`: each wrong attempt or "still stuck" request moves the learner from Tier 1 (general cue) to Tier 2 (specific cue) to Tier 3 (full correction). The tier is chosen by backend code, not by the model; a leak guard stops Tiers 1–2 from giving away the answer. For evaluation cases, the hints are guided by the case's validated answer | `backend/app/routers/practice.py`, `backend/app/services/` |
 | Evaluation cases | 10 N5 learner-error cases (word order, particles, politeness, copula, and more), each with an intended meaning, a learner sentence, and accepted answers. Draft, pending lecturer validation | `data/eval/cases.json` |
-| Romaji | Automatic romaji (Janome word splitting + pykakasi), labelled "auto" | `backend/app/services/romaji.py` |
-| Ask page | One page with a question box that shows the answer and its sources | `frontend/index.html` |
+| Romaji | Automatic romaji (Janome word splitting + pykakasi), labelled "auto"; also `POST /api/annotate` for any Japanese text | `backend/app/services/romaji.py` |
+| Web page | Two modes: **Latihan ayat** (a practice chat that shows the hints tier by tier, the corrected sentence with romaji, and clickable `[S1]` sources) and **Tanya tatabahasa** (a free grammar question). A status bar shows whether Ollama, the index, the classifier and VOICEVOX are available | `frontend/` |
 | Log | Every answer and practice turn is saved locally with its sources, prompt, model version, and timings | `data/app/tutor.sqlite3` (not in Git) |
 | BERT classifier (offline) | `tohoku-nlp/bert-base-japanese-v3` fine-tuned on the WJTSentDiL subset to predict a sentence's JLPT level (N5–N1). Not yet used by the app | `notebooks/train_jlpt_bert_colab.ipynb` |
-| Tests | 118 automated tests. Ollama and the index are faked, except in the 4 RAG tests, which need the built index | `tests/` |
+| Tests | 134 automated tests. Ollama and the index are faked, except in the 4 RAG tests, which need the built index | `tests/` |
 
 Everything runs on the local machine. Retrieval covers grammar only for now; vocabulary is published but not indexed.
 
@@ -28,7 +28,8 @@ Everything runs on the local machine. Retrieval covers grammar only for now; voc
 
 - **Retrieval on the 10 evaluation cases:** the relevant grammar rule was found for 3 of 10 cases with plain similarity search, and for 8 of 10 after adding query rewriting and the supplementary rule. This is the author's own marking on the project's 10 cases, not a general benchmark.
 - **BERT sentence-difficulty classifier:** 87.6% accuracy and 0.876 macro-F1 on the 9,945-sentence held-out test split (98.6% within one level). The labels are silver labels from the upstream classifier, so this measures agreement with those labels, not with human JLPT judgements.
-- Tutor answer quality and the scaffolding have not been formally evaluated yet; an expert evaluation with a Japanese-language lecturer is planned.
+- **Manual scaffolding run (5 of the 10 cases, author's own marking):** every case went Tier 1 → Tier 2 → Tier 3 as designed, the leak guard found no leaked answers, and a correct answer was confirmed in about 3 seconds without calling the model. The corrected sentence at Tier 3 was right in 5 of 5 cases (it is the validated answer), but the model's explanation of the error was wrong in 2 of 5, and Tier 2 cited no source in 3 of 5. A reply takes about 20–60 seconds on a 4 GB GPU.
+- Tutor answer quality has not been formally evaluated yet; an expert evaluation with a Japanese-language lecturer is planned.
 
 ## Getting Started
 
@@ -45,7 +46,7 @@ Development uses Python 3.15.1. There, `uvicorn[standard]` does not install (its
 ```text
 backend/app/           FastAPI app: settings, API routes, Ollama client, prompts, log
 backend/app/services/  Scaffolding, judge, leak guard, query rewriting, romaji, storage
-frontend/              Static ask page served by the backend
+frontend/              Practice chat and ask page (HTML, CSS, JavaScript modules)
 scripts/rag/           Index builder, search, and command-line tutor (reused by the backend)
 scripts/eval/          Retrieval audit and structured-output checks
 scripts/openjlpt/      OpenJLPT-Malay preparation and validation
@@ -164,7 +165,7 @@ WJTSentDiL
 1. ~~Embed and index the OpenJLPT grammar retrieval chunks.~~ Done for the 526 main grammar entries; vocabulary is not indexed yet.
 2. ~~Build a command-line RAG prototype.~~ Done; retrieval quality has not been formally evaluated yet.
 3. ~~Wrap the RAG pipeline in a local web application (FastAPI backend, static frontend).~~ Done as a bare version: search and ask endpoints, one ask page, and answer logging. Answer quality has not been evaluated yet.
-4. Build tiered scaffolding (general cue → specific cue → full correction) driven by the learner's attempts. In progress: the tier logic, answer judge, leak guard, and the Tier 1 endpoint are done; Tiers 2–3 and the practice screen are next.
+4. ~~Build tiered scaffolding (general cue → specific cue → full correction) driven by the learner's attempts.~~ Done: the tier logic, answer judge, leak guard, all three tiers, and the practice screen. Hint quality has not been formally evaluated yet.
 5. ~~Fine-tune and evaluate a Japanese BERT sentence-difficulty classifier using Google Colab as the training environment.~~ Training and the held-out test are done; running it locally on CPU inside the app is next.
 6. Add Japanese text, Romaji, and Japanese Text-to-Speech using VOICEVOX.
 7. Build a lecturer evaluation mode and evaluate the completed prototype.

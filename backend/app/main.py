@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from backend.app import rag_adapter
 from backend.app.services import cases, level, store
 from backend.app.config import ROOT, load_settings
-from backend.app.routers import annotate, evalcases, health, level as level_router, practice, rag
+from backend.app.routers import annotate, evalcases, health, level as level_router, practice, rag, tts
 
 # Some Windows PCs map .js to text/plain in the registry, and browsers then block
 # the module script. Set the types here so the page works on any PC.
@@ -51,6 +51,7 @@ app.include_router(evalcases.router)
 app.include_router(practice.router)
 app.include_router(annotate.router)
 app.include_router(level_router.router)
+app.include_router(tts.router)
 
 # Serve the web page. Mounted LAST so the /api/... routes are matched first.
 app.mount("/", StaticFiles(directory=ROOT / "frontend", html=True), name="frontend")

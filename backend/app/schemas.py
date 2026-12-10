@@ -159,3 +159,9 @@ class LevelResponse(BaseModel):
     model: Optional[dict] = None
     note: Optional[str] = None
     reason: Optional[str] = None       # only when available is false
+
+# ---- Audio (Phase 3B) ----
+
+class TtsRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=200)
+    speaker: Optional[int] = Field(default=None, ge=0)  # None = VOICEVOX_SPEAKER from .env

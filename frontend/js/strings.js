@@ -51,6 +51,22 @@ export const T = {
     focus: (f) => `fokus: ${f}`,
   },
 
+  // Sources, sentence card, guard
+  sources: "Sumber:",
+  drawerClose: "Tutup",
+  noSource: (ref) => `Sumber ${ref} tiada dalam jawapan ini.`,
+  card: {
+    title: "Ayat yang betul",
+    romaji: "auto",
+    meaning: "Maksud",
+  },
+  guard: {
+    passed: "Semakan bocor jawapan: lulus",
+    regenerated: "Semakan bocor jawapan: dikesan, petunjuk dijana semula",
+    replaced: "Semakan bocor jawapan: dikesan, diganti dengan petunjuk neutral",
+  },
+  truncated: "Jawapan model terpotong.",
+
   generating: (s) => `Menjana… ${s} s`,
   doneIn: (s) => `Siap dalam ${s} s`,
   sourceLink: "Sumber asal",
@@ -60,6 +76,7 @@ export const T = {
   error: (status, message) => {
     const lead = {
       0: "Pelayan tidak dapat dihubungi. Pastikan backend sedang berjalan.",
+      404: "Tidak dijumpai.",
       409: "Tindakan ini tidak dibenarkan sekarang.",
       422: "Input tidak sah.",
       502: "Model memberi jawapan yang tidak dapat dibaca. Cuba lagi.",

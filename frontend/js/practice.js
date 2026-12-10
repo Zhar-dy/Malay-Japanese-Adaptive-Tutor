@@ -10,6 +10,80 @@ function el(tag, className, text) {
   return node;
 }
 
+// ---- Tutor text: [S1] chips and **bold**, built from DOM nodes only ----
+// Model output is never parsed as HTML, so "<b>x</b>" in a reply stays plain text.
+
+// [S1], [S1, S2]; a bare S1 also becomes a chip when that source exists
+// (the model sometimes drops the brackets).
+const CITE = /\[(S\d+(?:\s*,\s*S\d+)*)\]|\bS(\d+)\b/g;
+
+function chip(ref, onChip) {
+  const button = el("button", "chip", ref);
+  button.type = "button";
+  button.addEventListener("click", () => onChip(ref));
+  return button;
+}
+
+function appendWithChips(target, text, known, onChip) {
+  let last = 0;
+  for (const m of text.matchAll(CITE)) {
+    const refs = m[1] ? m[1].split(/\s*,\s*/) : [`S${m[2]}`];
+    if (!refs.every((ref) => known.has(ref))) continue; // unknown ref: leave as text
+    target.append(text.slice(last, m.index), ...refs.map((ref) => chip(ref, onChip)));
+    last = m.index + m[0].length;
+  }
+  target.append(text.slice(last));
+}
+
+function renderTutorText(text, sources, onChip) {
+  const known = new Set(sources.map((s) => s.ref));
+  const fragment = document.createDocumentFragment();
+  // Odd pieces sit between ** pairs. An unpaired ** is dropped, never shown.
+  const pieces = text.split("**");
+  if (pieces.length % 2 === 0) pieces.splice(-2, 2, pieces.at(-2) + pieces.at(-1));
+  pieces.forEach((piece, i) => {
+    if (i % 2 === 0) {
+      appendWithChips(fragment, piece, known, onChip);
+    } else {
+      const strong = el("strong");
+      appendWithChips(strong, piece, known, onChip);
+      fragment.append(strong);
+    }
+  });
+  return fragment;
+}
+
+// ---- Source drawer ----
+
+function openSource(source) {
+  $("drawer-title").textContent = `[${source.ref}] ${source.pattern ?? source.chunk_id}`;
+  $("drawer-meta").textContent = `${source.jlpt_level} · ${T.score} ${source.score.toFixed(3)}`;
+  $("drawer-text").textContent = source.text;
+  $("drawer-link").hidden = !source.source_url;
+  if (source.source_url) $("drawer-link").href = source.source_url;
+  $("drawer").hidden = false;
+  $("drawer-close").focus();
+}
+
+function closeSource() {
+  $("drawer").hidden = true;
+}
+
+const sourceOpener = (sources) => (ref) => {
+  const source = sources.find((s) => s.ref === ref);
+  if (source) openSource(source);
+};
+
+function sourceChips(sources) {
+  const row = el("div", "source-row");
+  row.append(el("small", null, T.sources), ...sources.map((s) => {
+    const button = chip(s.ref, sourceOpener(sources));
+    button.title = `${s.pattern ?? s.chunk_id} · ${s.jlpt_level}`;
+    return button;
+  }));
+  return row;
+}
+
 // ---- Status bar: four dots from /api/health ----
 
 const HEALTH_EVERY_MS = 60_000;
@@ -100,7 +174,7 @@ function sourceBox(s) {
 }
 
 function showAnswer(data) {
-  $("answer").textContent = data.answer;
+  $("answer").replaceChildren(renderTutorText(data.answer, data.sources, sourceOpener(data.sources)));
   $("answer").hidden = false;
   $("warnings").replaceChildren(...data.warnings.map((w) => el("li", "warning", w)));
   $("sources").replaceChildren(...data.sources.map(sourceBox));
@@ -161,8 +235,42 @@ function tutorBubble(data) {
   const head = el("div", "who");
   head.append(el("span", "badge", solved ? T.practice.solved : data.tier_label ?? T.practice.tutor));
   if (!solved && data.bloom) head.append(el("small", "bloom", data.bloom));
-  li.append(head, el("div", "text", data.message), el("small", "judged", judgedLine(data.verdict)));
+  const text = el("div", "text");
+  text.append(renderTutorText(data.message, data.sources, sourceOpener(data.sources)));
+  li.append(head, text);
+  if (data.sentence) li.append(sentenceCard(data.sentence));
+  if (data.sources.length) li.append(sourceChips(data.sources));
+  li.append(el("small", "judged", judgedLine(data.verdict)));
+  const notes = [...data.warnings, ...(data.truncated ? [T.truncated] : [])];
+  if (notes.length) {
+    const list = el("ul", "notes");
+    list.append(...notes.map((note) => el("li", "warning", note)));
+    li.append(list);
+  }
+  const guard = guardLine(data.guard);
+  if (guard) li.append(el("small", "guard", guard));
   return li;
+}
+
+function sentenceCard(sentence) {
+  const card = el("div", "sentence-card");
+  const ja = el("p", "ja", sentence.ja);
+  ja.lang = "ja";
+  card.append(el("div", "card-title", T.card.title), ja);
+  if (sentence.romaji) {
+    const romaji = el("p", "romaji", sentence.romaji);
+    romaji.append(" ", el("small", null, `(${T.card.romaji})`));
+    card.append(romaji);
+  }
+  if (sentence.ms) card.append(el("p", "ms", `${T.card.meaning}: ${sentence.ms}`));
+  return card;
+}
+
+function guardLine(guard) {
+  if (!guard.leak_checked) return null;
+  if (guard.replaced) return T.guard.replaced;
+  if (guard.regenerated) return T.guard.regenerated;
+  return T.guard.passed;
 }
 
 function addToThread(node) {
@@ -183,6 +291,23 @@ function syncPracticeControls() {
   $("new-item").disabled = practice.busy;
 }
 
+async function startItem(meaning, attempt) {
+  const body = {
+    session_id: practice.sessionId,
+    intended_meaning: meaning,
+    attempt_ja: attempt,
+    learner_level: $("learner-level").value,
+    explain_lang: $("explain-lang").value,
+  };
+  try {
+    return await api.practiceStart(body);
+  } catch (err) {
+    // The saved session is gone (e.g. the log database was reset): start a new one.
+    if (err.status !== 404 || body.session_id === null) throw err;
+    return api.practiceStart({ ...body, session_id: null });
+  }
+}
+
 async function practiceRequest(event) {
   const P = T.practice;
   const status = $("practice-status");
@@ -201,13 +326,7 @@ async function practiceRequest(event) {
   const timer = startTimer(status);
   try {
     const data = practice.itemId === null
-      ? await api.practiceStart({
-          session_id: practice.sessionId,
-          intended_meaning: meaning,
-          attempt_ja: attempt,
-          learner_level: $("learner-level").value,
-          explain_lang: $("explain-lang").value,
-        })
+      ? await startItem(meaning, attempt)
       : await api.practiceTurn(practice.itemId,
           event === "help" ? { event } : { event, attempt_ja: attempt });
     practice.sessionId = data.session_id;
@@ -253,6 +372,11 @@ function setMode(mode) {
 for (const button of document.querySelectorAll(".mode")) {
   button.addEventListener("click", () => setMode(button.dataset.mode));
 }
+
+$("drawer-close").addEventListener("click", closeSource);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("drawer").hidden) closeSource();
+});
 
 $("send").addEventListener("click", () => practiceRequest("attempt"));
 $("help").addEventListener("click", () => practiceRequest("help"));

@@ -50,6 +50,27 @@ textarea[readonly] { background: var(--panel); color: var(--muted); }
 .tier-solved .badge { color: var(--ok); }
 .judged { display: block; margin-top: .3rem; }
 
+/* ---- Sources, sentence card, notes ---- */
+.chip { font-size: .75rem; padding: 0 .45rem; margin: 0 .1rem; border-radius: 999px;
+        border-color: #6e9fd6; color: #0b5cad; background: #fff; vertical-align: baseline; }
+.chip:hover { background: #e8f1fb; }
+.source-row { display: flex; align-items: center; flex-wrap: wrap; gap: .2rem; margin-top: .4rem; }
+.sentence-card { background: #fff; border: 1px solid var(--line); border-radius: 8px;
+                 padding: .5rem .8rem; margin-top: .6rem; }
+.sentence-card p { margin: .1rem 0; }
+.sentence-card .card-title { font-size: .8rem; color: var(--muted); }
+.sentence-card .ja { font-size: 1.3rem; }
+.sentence-card .romaji { color: #444; }
+.notes { margin: .3rem 0 0; padding-left: 1.1rem; font-size: .85rem; }
+.guard { display: block; color: var(--muted); }
+
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100%); box-sizing: border-box;
+          background: #fff; border-left: 1px solid var(--line); box-shadow: -4px 0 16px rgb(0 0 0 / .08);
+          padding: 1rem 1.2rem; overflow-y: auto; z-index: 10; }
+.drawer-head { display: flex; justify-content: space-between; align-items: flex-start; gap: .5rem; }
+.drawer h2 { font-size: 1.05rem; margin: 0; }
+.drawer pre { white-space: pre-wrap; font: inherit; font-size: .9rem; }
+
 /* ---- Top bar ---- */
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem;
           flex-wrap: wrap; padding: .75rem 0; border-bottom: 1px solid var(--line); margin-bottom: 1rem; }

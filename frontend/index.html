@@ -7,25 +7,31 @@
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-  <h1>Tutor Jepun Adaptif</h1>
-  <p><small>Tanya tatabahasa · Phase 1 prototype</small></p>
+  <header class="topbar">
+    <h1>Tutor Jepun Adaptif</h1>
+    <ul id="health" class="health" aria-label="Status sistem"></ul>
+  </header>
 
-  <textarea id="question" rows="3" maxlength="1000"
-            placeholder="Contoh: Apakah fungsi partikel wa?"></textarea>
-  <div class="row">
-    <label>Tahap
-      <select id="level">
-        <option value="">Semua</option>
-        <option>N5</option><option>N4</option><option>N3</option><option>N2</option><option>N1</option>
-      </select>
-    </label>
-    <button id="ask">Tanya</button>
-    <span id="status"></span>
-  </div>
+  <main>
+    <p><small>Tanya tatabahasa · Phase 2 prototype</small></p>
 
-  <div id="answer" hidden></div>
-  <ul id="warnings"></ul>
-  <div id="sources"></div>
+    <textarea id="question" rows="3" maxlength="1000"
+              placeholder="Contoh: Apakah fungsi partikel wa?"></textarea>
+    <div class="row">
+      <label>Tahap
+        <select id="level">
+          <option value="">Semua</option>
+          <option>N5</option><option>N4</option><option>N3</option><option>N2</option><option>N1</option>
+        </select>
+      </label>
+      <button id="ask">Tanya</button>
+      <span id="status"></span>
+    </div>
+
+    <div id="answer" hidden></div>
+    <ul id="warnings"></ul>
+    <div id="sources"></div>
+  </main>
 
   <script type="module" src="js/practice.js"></script>
 </body>

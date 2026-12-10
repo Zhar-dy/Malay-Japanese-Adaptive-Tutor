@@ -1,5 +1,5 @@
 """Shapes of the JSON the API accepts and returns. Pydantic checks them for us."""
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -128,3 +128,19 @@ class PracticeResponse(BaseModel):
     timing_ms: dict[str, Optional[int]]
     eval_count: Optional[int] = None
     prompt_eval_count: Optional[int] = None
+
+
+# ---- Romaji for Japanese text shown in the UI ----
+
+class AnnotateRequest(BaseModel):
+    texts: list[Annotated[str, Field(max_length=200)]] = Field(min_length=1, max_length=20)
+
+
+class Annotation(BaseModel):
+    text: str
+    romaji: str
+    romaji_engine: str
+
+
+class AnnotateResponse(BaseModel):
+    items: list[Annotation]

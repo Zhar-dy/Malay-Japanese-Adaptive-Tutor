@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from backend.app import rag_adapter
 from backend.app.services import cases, store
 from backend.app.config import ROOT, load_settings
-from backend.app.routers import evalcases, health, practice, rag
+from backend.app.routers import annotate, evalcases, health, practice, rag
 
 settings = load_settings()
 
@@ -40,6 +40,7 @@ app.include_router(rag.router)
 app.include_router(health.router)
 app.include_router(evalcases.router)
 app.include_router(practice.router)
+app.include_router(annotate.router)
 
 # Serve the web page. Mounted LAST so the /api/... routes are matched first.
 app.mount("/", StaticFiles(directory=ROOT / "frontend", html=True), name="frontend")

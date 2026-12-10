@@ -376,6 +376,25 @@ class ApiTest(unittest.TestCase):
         self.assertEqual([t["event"] for t in data["turns"]], ["attempt", "help", "help"])
         self.assertEqual([t["tier"] for t in data["turns"]], [1, 2, 3])
 
+    # ---------- /api/annotate ----------
+
+    def test_annotate_returns_romaji_in_order_without_the_model(self):
+        response = self.client.post("/api/annotate", json={"texts": ["ねこ", "これは本です。"]})
+        self.assertEqual(response.status_code, 200)
+        items = response.json()["items"]
+        self.assertEqual([item["text"] for item in items], ["ねこ", "これは本です。"])
+        self.assertEqual(items[0]["romaji"].lower(), "neko")
+        self.assertTrue(items[1]["romaji_engine"])
+        self.assertEqual(self.chat_calls(), [])
+
+    def test_annotate_limits_are_422(self):
+        for body in ({"texts": ["ねこ"] * 21},   # more than 20 strings
+                     {"texts": ["あ" * 201]},     # a string longer than 200 characters
+                     {"texts": []}):              # nothing to annotate
+            with self.subTest(size=len(body["texts"])):
+                self.assertEqual(self.client.post("/api/annotate", json=body).status_code, 422)
+        self.assertEqual(self.client.post("/api/annotate", json={"texts": ["あ" * 200]}).status_code, 200)
+
 
 if __name__ == "__main__":
     unittest.main()

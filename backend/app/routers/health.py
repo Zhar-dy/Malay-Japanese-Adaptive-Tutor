@@ -43,12 +43,6 @@ def index_status(state):
     }
 
 
-def classifier_status(settings):
-    if not settings.classifier_dir.is_dir():
-        return {"available": False, "reason": "No trained model folder yet (Phase 3)."}
-    return {"available": False, "reason": "Classifier loading is added in Phase 3."}
-
-
 def voicevox_status(settings):
     try:
         with urllib.request.urlopen(f"{settings.voicevox_url}/version", timeout=VOICEVOX_TIMEOUT) as response:
@@ -69,6 +63,6 @@ def health(request: Request):
         "llm_keep_alive": settings.llm_keep_alive,
         "ollama": ollama,
         "index": index,
-        "classifier": classifier_status(settings),
+        "classifier": request.app.state.level.status(),
         "voicevox": voicevox_status(settings),
     }

@@ -6,9 +6,9 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from backend.app import rag_adapter
-from backend.app.services import cases, store
+from backend.app.services import cases, level, store
 from backend.app.config import ROOT, load_settings
-from backend.app.routers import annotate, evalcases, health, practice, rag
+from backend.app.routers import annotate, evalcases, health, level as level_router, practice, rag
 
 # Some Windows PCs map .js to text/plain in the registry, and browsers then block
 # the module script. Set the types here so the page works on any PC.
@@ -24,6 +24,8 @@ async def lifespan(app):
     app.state.settings = settings
     store.init_db(settings.app_db_path)
     app.state.cases = cases.load_cases()
+    # The BERT level check loads its model on first use, so startup stays fast.
+    app.state.level = level.LevelEstimator(settings.classifier_dir)
     try:
         app.state.index_info, app.state.entries = rag_adapter.load_index(settings.index_path)
         app.state.entries = app.state.entries + rag_adapter.load_extra_entries(settings.extra_index_path, app.state.index_info)
@@ -47,6 +49,7 @@ app.include_router(health.router)
 app.include_router(evalcases.router)
 app.include_router(practice.router)
 app.include_router(annotate.router)
+app.include_router(level_router.router)
 
 # Serve the web page. Mounted LAST so the /api/... routes are matched first.
 app.mount("/", StaticFiles(directory=ROOT / "frontend", html=True), name="frontend")

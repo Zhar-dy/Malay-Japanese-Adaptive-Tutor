@@ -3,16 +3,11 @@ from fastapi import APIRouter, HTTPException, Request
 
 from backend.app import rag_adapter
 from backend.app.schemas import PracticeResponse, PracticeStartRequest, PracticeTurnRequest
-from backend.app.services import cases, judge, rewrite, romaji, scaffold, store, tutor
+from backend.app.services import cases, judge, level, rewrite, romaji, scaffold, store, tutor
 from backend.app.services.retrieval import ollama_errors, retrieve
 
 router = APIRouter(prefix="/api/practice")
 
-# The BERT level check is not connected yet (Phase 3A), so the response says so honestly.
-LEVEL_ESTIMATE = {
-    "learner_input": {"available": False, "reason": "classifier not installed"},
-    "tutor_output": None,
-}
 NO_GUARD = {"leak_checked": False, "leak_detected": False, "matched_pattern": None,
             "regenerated": False, "replaced": False}
 
@@ -81,6 +76,17 @@ def sentence_for(state, reply, attempt, case):
     return {"ja": ja, **romaji.to_romaji(ja), "ms": ms}
 
 
+def level_estimates(estimator, attempt, state, sentence, learner_level):
+    """BERT estimates (Phase 3A) for the learner's sentence and, once the full correction is
+    shown, for the tutor's sentence. Returns (level_estimate, extra warnings)."""
+    learner = estimator.estimate(attempt)
+    tutor = estimator.estimate(sentence["ja"]) if state.status == "revealed" and sentence else None
+    warnings = []
+    if tutor and tutor["available"] and level.harder_than(tutor["label"], learner_level):
+        warnings.append(level.TUTOR_ABOVE_LEVEL)
+    return {"learner_input": learner, "tutor_output": tutor}, warnings
+
+
 def play_turn(request, *, item, case, event, attempt, meaning, previous_attempts,
               previous_hint, explain_lang, seed, timing):
     """Shared by /start and /turn: reply → move the tier → save → response.
@@ -113,6 +119,10 @@ def play_turn(request, *, item, case, event, attempt, meaning, previous_attempts
     state = scaffold.advance(state, event, correct=reply["verdict"]["attempt_is_correct"])
     sentence = sentence_for(state, reply, attempt, case)
     timing["generate"] = reply["generate_ms"]
+    learner_level = (item.get("session") or {}).get("learner_level") or "N5"
+    level_estimate, level_warnings = level_estimates(request.app.state.level, attempt, state,
+                                                     sentence, learner_level)
+    warnings = reply["warnings"] + level_warnings
 
     store.add_turn(
         db_path, item["id"], event=event, learner_text=learner_text,
@@ -120,7 +130,7 @@ def play_turn(request, *, item, case, event, attempt, meaning, previous_attempts
         raw_output=reply["raw_output"],
         response={"message": reply["message"], "sentence": sentence,
                   "generated_by": reply["generated_by"]},
-        guard=reply["guard"], level=LEVEL_ESTIMATE, warnings=reply["warnings"],
+        guard=reply["guard"], level=level_estimate, warnings=warnings,
         model=reply["model"], model_digest=reply["model_digest"], seed=seed,
         eval_count=reply["eval_count"], timing=timing)
     store.update_item(db_path, item["id"], status=state.status, tier=state.tier,
@@ -138,10 +148,10 @@ def play_turn(request, *, item, case, event, attempt, meaning, previous_attempts
         "sentence": sentence,
         "sources": item["sources"],
         "retrieval": item["retrieval"],
-        "level_estimate": LEVEL_ESTIMATE,
+        "level_estimate": level_estimate,
         "generated_by": reply["generated_by"],
         "guard": reply["guard"],
-        "warnings": reply["warnings"],
+        "warnings": warnings,
         "truncated": reply["truncated"],
         "model": reply["model"],
         "model_digest": reply["model_digest"],

@@ -144,3 +144,18 @@ class Annotation(BaseModel):
 
 class AnnotateResponse(BaseModel):
     items: list[Annotation]
+
+
+# ---- Sentence difficulty estimate (Phase 3A) ----
+
+class LevelRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
+
+
+class LevelResponse(BaseModel):
+    available: bool
+    label: Optional[Literal["N5", "N4", "N3", "N2", "N1"]] = None
+    probs: Optional[dict[str, float]] = None
+    model: Optional[dict] = None
+    note: Optional[str] = None
+    reason: Optional[str] = None       # only when available is false

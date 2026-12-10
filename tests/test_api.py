@@ -12,7 +12,7 @@ from urllib import error
 from fastapi.testclient import TestClient
 
 from backend.app import main, prompts
-from backend.app.services import store
+from backend.app.services import level, store
 
 FAKE_INFO = {
     "config": {"model": "embeddinggemma:300m", "format": "embeddinggemma-retrieval-v1"},
@@ -63,6 +63,8 @@ class ApiTest(unittest.TestCase):
             main.settings,
             app_db_path=self.db_path,
             extra_index_path=Path(self.tmp.name) / "no_extra_index.sqlite3",
+            # No model here, so the BERT level check is "unavailable" unless a test fakes it.
+            classifier_dir=Path(self.tmp.name) / "no_model",
         )
 
         # Every request the app sends to Ollama is recorded here instead of being sent.
@@ -375,6 +377,73 @@ class ApiTest(unittest.TestCase):
         self.assertEqual([t["n"] for t in data["turns"]], [1, 2, 3])
         self.assertEqual([t["event"] for t in data["turns"]], ["attempt", "help", "help"])
         self.assertEqual([t["tier"] for t in data["turns"]], [1, 2, 3])
+
+    # ---------- /api/level and level_estimate (Phase 3A) ----------
+
+    def fake_level(self, probs=(0.1, 0.6, 0.2, 0.07, 0.03)):
+        """Swap in a BERT level check with a fake predictor (no torch, no model)."""
+        model_dir = Path(self.tmp.name) / "fake_model"
+        model_dir.mkdir()
+        (model_dir / "config.json").write_text("{}", encoding="utf-8")
+        (model_dir / "metrics.json").write_text(
+            json.dumps({"base_model": "fake-bert", "test_accuracy": 0.9}), encoding="utf-8")
+
+        class Fake:
+            labels = ["N5", "N4", "N3", "N2", "N1"]
+
+            def __init__(self, folder):
+                pass
+
+            def __call__(self, texts):
+                return [list(probs) for _ in texts]
+
+        main.app.state.level = level.LevelEstimator(model_dir, predictor_factory=Fake, libraries=())
+
+    def test_level_without_model_is_unavailable_and_the_app_still_runs(self):
+        response = self.client.post("/api/level", json={"text": "これは本です。"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["available"], False)
+        self.assertIn("reason", response.json())
+        self.assertFalse(self.client.get("/api/health").json()["classifier"]["available"])
+
+    def test_level_with_model_returns_five_probabilities(self):
+        self.fake_level()
+        data = self.client.post("/api/level", json={"text": "これは本です。"}).json()
+        self.assertEqual(data["label"], "N4")
+        self.assertEqual(list(data["probs"]), ["N5", "N4", "N3", "N2", "N1"])
+        self.assertAlmostEqual(sum(data["probs"].values()), 1.0, places=4)
+        self.assertEqual(data["model"]["base"], "fake-bert")
+        self.assertTrue(self.client.get("/api/health").json()["classifier"]["available"])
+
+    def test_level_needs_japanese_text(self):
+        self.assertEqual(self.client.post("/api/level", json={"text": "Saya makan nasi."}).status_code, 422)
+        self.assertEqual(self.client.post("/api/level", json={"text": ""}).status_code, 422)
+
+    def test_practice_without_model_says_level_unavailable(self):
+        data = self.start(intended_meaning="Saya makan nasi.", attempt_ja="私は食べますご飯を。").json()
+        self.assertFalse(data["level_estimate"]["learner_input"]["available"])
+        self.assertIsNone(data["level_estimate"]["tutor_output"])
+
+    def test_practice_estimates_learner_and_tier_3_sentence(self):
+        self.fake_level(probs=(0.9, 0.05, 0.03, 0.01, 0.01))   # N5: no warning
+        item_id = self.start(intended_meaning="Saya makan nasi.", attempt_ja="私は食べますご飯を。").json()["item_id"]
+        first = self.client.get(f"/api/practice/{item_id}").json()
+        self.assertEqual(first["turns"][0]["level"]["learner_input"]["label"], "N5")  # in the log
+        self.turn(item_id, event="help")
+        third = self.turn(item_id, event="help").json()
+        self.assertEqual(third["level_estimate"]["learner_input"]["label"], "N5")
+        self.assertEqual(third["level_estimate"]["tutor_output"]["label"], "N5")
+        self.assertNotIn(level.TUTOR_ABOVE_LEVEL, third["warnings"])
+
+    def test_tier_3_sentence_above_learner_level_is_warned(self):
+        self.fake_level(probs=(0.1, 0.1, 0.7, 0.05, 0.05))     # N3 for an N5 learner
+        item_id = self.start(intended_meaning="Saya makan nasi.", attempt_ja="私は食べますご飯を。").json()["item_id"]
+        second = self.turn(item_id, event="help").json()
+        self.assertIsNone(second["level_estimate"]["tutor_output"])   # no tutor sentence yet
+        self.assertNotIn(level.TUTOR_ABOVE_LEVEL, second["warnings"])
+        third = self.turn(item_id, event="help").json()
+        self.assertEqual(third["level_estimate"]["tutor_output"]["label"], "N3")
+        self.assertIn(level.TUTOR_ABOVE_LEVEL, third["warnings"])
 
     # ---------- /api/annotate ----------
 

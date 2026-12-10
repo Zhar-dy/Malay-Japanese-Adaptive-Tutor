@@ -68,11 +68,11 @@ def parse_tier_reply(text, tier):
 
 def practice_turn(settings, *, tier, intended_meaning, attempt, previous_attempts,
                   previous_hint, sources, explain_lang="ms", seed=None, strict=False,
-                  known_wrong=False, grammar_points=None):
+                  known_wrong=False, grammar_points=None, reference_ja=None):
     """Ask the model for ONE reply at this tier. A bad reply is reported, never raised."""
     messages = prompts.practice_messages(tier, intended_meaning, attempt, previous_attempts,
                                          previous_hint, sources, explain_lang, strict,
-                                         known_wrong, grammar_points)
+                                         known_wrong, grammar_points, reference_ja)
     options = dict(ASK_OPTIONS, num_predict=NUM_PREDICT[tier])
     if seed is not None:
         options["seed"] = seed  # only when given: same seed + same input = same reply
@@ -107,10 +107,17 @@ def practice_turn(settings, *, tier, intended_meaning, attempt, previous_attempt
     if tier >= 2:  # Tier 1 only points where to look, so it may have nothing to cite
         warnings += rag_adapter.citation_warnings(data["message"], len(sources))
 
+    corrected = data.get("corrected_ja")
+    if tier >= 3 and reference_ja:
+        # A case's validated answer is always the correction shown; note if the model differed.
+        if corrected is not None and judge.normalise(corrected) != judge.normalise(reference_ja):
+            warnings.append("model_sentence_replaced_by_reference")
+        corrected = reference_ja
+
     return {
         "verdict": verdict,
         "message": data["message"],
-        "corrected_ja": data.get("corrected_ja"),
+        "corrected_ja": corrected,
         "translation_ms": data.get("translation_ms"),
         "generated_by": "llm",
         "warnings": warnings,

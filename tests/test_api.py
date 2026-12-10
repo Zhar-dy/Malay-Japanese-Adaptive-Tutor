@@ -326,6 +326,22 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(len(self.chat_calls()), calls_before)   # no model call
         self.assertEqual(store.get_item(self.db_path, item_id)["solved_at_tier"], 1)
 
+    def test_case_item_uses_its_reference_answer(self):
+        item_id = self.start(case_id="case-09").json()["item_id"]
+        snapshot = json.loads(self.chat_calls()[-1]["messages"][1]["content"])
+        self.assertEqual(snapshot["reference_answer"], "これは本です。")    # hidden at Tier 1
+        self.turn(item_id, event="help")
+        third = self.turn(item_id, event="help").json()
+        # The fake model "corrects" to case-01's sentence; the case answer is shown instead.
+        self.assertEqual(third["sentence"]["ja"], "これは本です。")
+        self.assertEqual(third["sentence"]["ms"], "Ini buku.")
+        self.assertIn("model_sentence_replaced_by_reference", third["warnings"])
+
+    def test_free_practice_has_no_reference_answer(self):
+        self.start(intended_meaning="Saya makan nasi.", attempt_ja="私は食べますご飯を。")
+        snapshot = json.loads(self.chat_calls()[-1]["messages"][1]["content"])
+        self.assertNotIn("reference_answer", snapshot)
+
     def test_turn_on_revealed_item_is_409(self):
         item_id = self.start(case_id="case-01").json()["item_id"]
         self.turn(item_id, event="help")

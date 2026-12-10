@@ -76,7 +76,8 @@ def sentence_for(state, reply, attempt, case):
         return None
     if not ja:
         return None  # e.g. an unparsed Tier 3 reply: no sentence to show
-    ms = reply["translation_ms"] or (case["intended_meaning_ms"] if case else None)
+    # A case's own Malay meaning is the validated translation; otherwise the model's.
+    ms = case["intended_meaning_ms"] if case else reply["translation_ms"]
     return {"ja": ja, **romaji.to_romaji(ja), "ms": ms}
 
 
@@ -100,6 +101,8 @@ def play_turn(request, *, item, case, event, attempt, meaning, previous_attempts
                           intended_meaning=meaning, previous_attempts=previous_attempts,
                           previous_hint=previous_hint, sources=item["sources"],
                           grammar_points=item["retrieval"].get("grammar_points"),
+                          # Case items: the validated answer (hidden at Tiers 1-2, shown at 3).
+                          reference_ja=case["accepted_answers_ja"][0] if case else None,
                           explain_lang=explain_lang, seed=seed)
     except HTTPException as exc:
         store.add_turn(db_path, item["id"], event=event, learner_text=learner_text,

@@ -56,6 +56,15 @@ class PracticeMessagesTest(unittest.TestCase):
                                      "previous_hint", "reference_data"})
         self.assertEqual(data["reference_data"][0]["reference"], "S1")
 
+    def test_reference_answer_only_for_case_items(self):
+        self.assertNotIn("reference_answer", json.loads(build()[1]["content"]))
+        hint = build(tier=1, reference_ja="私はご飯を食べます。")
+        self.assertEqual(json.loads(hint[1]["content"])["reference_answer"], "私はご飯を食べます。")
+        self.assertIn(prompts.REFERENCE_HINT_LINE, hint[0]["content"])      # keep it secret
+        full = build(tier=3, reference_ja="私はご飯を食べます。")[0]["content"]
+        self.assertIn(prompts.REFERENCE_FULL_LINE, full)                    # copy it at Tier 3
+        self.assertNotIn(prompts.REFERENCE_HINT_LINE, full)
+
     def test_grammar_points_are_sent_in_order(self):
         data = json.loads(build(grammar_points=["です (copula desu)", "は (topic particle)"])[1]["content"])
         self.assertEqual(data["likely_grammar_points"], ["です (copula desu)", "は (topic particle)"])

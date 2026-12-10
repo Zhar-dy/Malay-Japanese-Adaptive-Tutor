@@ -77,6 +77,18 @@ class PracticeTurnTest(unittest.TestCase):
         self.turn(seed=42)
         self.assertEqual(self.chat_payload()["options"]["seed"], 42)
 
+    def test_tier_3_shows_the_reference_not_the_model_sentence(self):
+        self.reply = json.dumps(dict(HINT, corrected_ja="私は椅子の上にいます。",
+                                     translation_ms="Saya di atas kerusi."), ensure_ascii=False)
+        reply = self.turn(tier=3, reference_ja="私はいすに座ります。")
+        self.assertEqual(reply["corrected_ja"], "私はいすに座ります。")
+        self.assertIn("model_sentence_replaced_by_reference", reply["warnings"])
+
+    def test_tier_3_without_reference_keeps_the_model_sentence(self):
+        self.reply = json.dumps(dict(HINT, corrected_ja="私はご飯を食べます。",
+                                     translation_ms="Saya makan nasi."), ensure_ascii=False)
+        self.assertEqual(self.turn(tier=3)["corrected_ja"], "私はご飯を食べます。")
+
     def test_known_wrong_overrides_a_correct_verdict(self):
         self.reply = json.dumps(dict(HINT, attempt_is_correct=True), ensure_ascii=False)
         verdict = self.turn(known_wrong=True)["verdict"]

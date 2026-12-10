@@ -82,6 +82,15 @@ STRICT_LINE = ("PENTING: jawapan anda sebelum ini mendedahkan jawapan. Jangan tu
 KNOWN_WRONG_LINE = ("Cubaan ini telah disahkan SALAH untuk maksud dan konteks ini. Tetapkan "
                     "attempt_is_correct = false dan tulis balasan mengikut tahap bantuan.")
 
+# Case items only: the lecturer-validated answer, given to the model so it diagnoses against
+# the real target instead of guessing it (a 10-case run had 4 wrong diagnoses without it).
+REFERENCE_HINT_LINE = ("reference_answer ialah ayat yang betul dan RAHSIA. Bandingkan learner_attempt "
+                       "dengan reference_answer untuk mencari kesilapan sebenar, tetapi JANGAN tulis "
+                       "reference_answer atau mana-mana bahagiannya dalam message.")
+REFERENCE_FULL_LINE = ("reference_answer ialah ayat yang betul yang telah disahkan. Salin tepat ke "
+                       "corrected_ja. Dalam message, terangkan hanya perbezaan antara learner_attempt "
+                       "dan reference_answer.")
+
 # Fixed replies: no AI call, so no [S#] markers.
 CONFIRM_REFERENCE_MS = "Betul! Ayat anda sepadan dengan jawapan rujukan."
 NEUTRAL_HINT_MS = ("Semak semula ayat anda bahagian demi bahagian: susunan kata, partikel dan "
@@ -106,20 +115,24 @@ def tier_schema(tier):
 
 def practice_messages(tier, intended_meaning, attempt, previous_attempts, previous_hint,
                       sources, explain_lang="ms", strict=False, known_wrong=False,
-                      grammar_points=None):
+                      grammar_points=None, reference_ja=None):
     """System = base prompt + the CURRENT tier's instruction only; user = one JSON snapshot.
 
     grammar_points: what the query-rewriting step named (e.g. "です (copula desu)"), so the
     tutor sees the same diagnosis the search used. Names only, never the corrected sentence.
+    reference_ja: a case's validated answer (case items only). Hidden at Tiers 1-2 (the leak
+    guard checks), copied as the correction at Tier 3.
     """
     system = PRACTICE_SYSTEM_PROMPT + TIER_INSTRUCTIONS[tier] + "\n"
+    if reference_ja:
+        system += (REFERENCE_FULL_LINE if tier >= 3 else REFERENCE_HINT_LINE) + "\n"
     if known_wrong:
         system += KNOWN_WRONG_LINE + "\n"
     if strict:
         system += STRICT_LINE + "\n"
     if explain_lang == "en":
         system += ENGLISH_LINE
-    user = json.dumps({
+    snapshot = {
         "tier": tier,
         "intended_meaning": intended_meaning,
         "learner_attempt": attempt,
@@ -127,7 +140,10 @@ def practice_messages(tier, intended_meaning, attempt, previous_attempts, previo
         "previous_attempts": list(previous_attempts or []),
         "previous_hint": (previous_hint or "")[:MAX_HINT_CHARS],
         "reference_data": build_reference_data(sources),
-    }, ensure_ascii=False)
+    }
+    if reference_ja:  # only for case items: free practice has no reference answer
+        snapshot["reference_answer"] = reference_ja
+    user = json.dumps(snapshot, ensure_ascii=False)
     return [
         {"role": "system", "content": system},
         {"role": "user", "content": user},

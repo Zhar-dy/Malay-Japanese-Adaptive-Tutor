@@ -1,4 +1,5 @@
 """Unit tests for the OpenJLPT grammar RAG pipeline."""
+from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
@@ -20,7 +21,8 @@ class TestGrammarRAG(unittest.TestCase):
         db_path = ROOT / "data" / "indexes" / "grammar.sqlite3"
         self.assertTrue(db_path.exists(), f"Index file missing at {db_path}")
 
-        with sqlite3.connect(db_path) as conn:
+        # closing(): "with sqlite3.connect()" alone only ends the transaction, it never closes.
+        with closing(sqlite3.connect(db_path)) as conn:
             cur = conn.cursor()
             # Table name is 'chunks'
             count = cur.execute("SELECT count(*) FROM chunks").fetchone()[0]

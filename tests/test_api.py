@@ -1,6 +1,7 @@
 """API tests with Ollama and the grammar index faked: no model or index needed."""
 from contextlib import closing
 import dataclasses
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -10,7 +11,8 @@ from urllib import error
 
 from fastapi.testclient import TestClient
 
-from backend.app import main
+from backend.app import main, prompts
+from backend.app.services import store
 
 FAKE_INFO = {
     "config": {"model": "embeddinggemma:300m", "format": "embeddinggemma-retrieval-v1"},
@@ -43,6 +45,13 @@ FAKE_TIMINGS = {
     "eval_duration": 3_000_000_000,
 }
 
+# Fake model replies for the practice endpoints (JSON, like the real structured output).
+REWRITE_REPLY = json.dumps({"grammar_points": [
+    {"category": "word_order", "pattern": "語順", "name_en": "verb at the end"}]}, ensure_ascii=False)
+HINT = {"attempt_is_correct": False, "error_focus": "word_order",
+        "message": "Semak kedudukan kata kerja. Di mana ia patut berada?"}
+TIER3_FIELDS = {"corrected_ja": "私はご飯を食べます。", "translation_ms": "Saya makan nasi."}
+
 
 class ApiTest(unittest.TestCase):
     def setUp(self):
@@ -50,11 +59,17 @@ class ApiTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self.tmp.cleanup)
         self.db_path = Path(self.tmp.name) / "tutor.sqlite3"
-        self.settings = dataclasses.replace(main.settings, app_db_path=self.db_path)
+        self.settings = dataclasses.replace(
+            main.settings,
+            app_db_path=self.db_path,
+            extra_index_path=Path(self.tmp.name) / "no_extra_index.sqlite3",
+        )
 
         # Every request the app sends to Ollama is recorded here instead of being sent.
         self.ollama_calls = []
         self.chat_timings = dict(FAKE_TIMINGS)  # a test can set {} to fake "no timings"
+        self.practice_reply = dict(HINT)        # what the fake model says to a tier prompt
+        self.practice_down = False              # True: the tier call fails like Ollama closed
         patches = [
             mock.patch.object(main, "settings", self.settings),
             mock.patch("backend.app.rag_adapter.load_index", return_value=(FAKE_INFO, FAKE_ENTRIES)),
@@ -78,9 +93,20 @@ class ApiTest(unittest.TestCase):
                 {"name": "embeddinggemma:300m", "model": "embeddinggemma:300m", "digest": "embed-digest"},
             ]}
         if endpoint == "chat":
+            content = "Partikel wa menandakan topik [S1]."         # /api/ask (no JSON format)
+            properties = payload.get("format", {}).get("properties", {})
+            if "grammar_points" in properties:                       # query rewriting
+                content = REWRITE_REPLY
+            elif "attempt_is_correct" in properties:                 # a practice tier
+                if self.practice_down:
+                    raise error.URLError("connection refused")
+                reply = dict(self.practice_reply)
+                if "corrected_ja" in properties:                     # Tier 3 schema
+                    reply.update(TIER3_FIELDS)
+                content = json.dumps(reply, ensure_ascii=False)
             return {
                 "model": self.settings.llm_model,
-                "message": {"role": "assistant", "content": "Partikel wa menandakan topik [S1]."},
+                "message": {"role": "assistant", "content": content},
                 "done_reason": "stop",
                 "eval_count": 12,
                 **self.chat_timings,
@@ -174,6 +200,200 @@ class ApiTest(unittest.TestCase):
         response = self.client.post("/api/ask", json={"question": "Apakah wa?"})
         self.assertEqual(response.status_code, 200)
         self.assertIsNone(response.json()["timing_ms"]["llm_load"])
+
+    # ---------- /api/eval/cases ----------
+    def test_eval_cases_lists_all_ten(self):
+        response = self.client.get("/api/eval/cases")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()), 10)
+
+    def test_eval_case_by_id(self):
+        data = self.client.get("/api/eval/cases/case-04").json()
+        self.assertEqual(data["learner_input_ja"], "私は図書館に勉強します。")
+
+    def test_unknown_eval_case_is_404(self):
+        response = self.client.get("/api/eval/cases/case-99")
+        self.assertEqual(response.status_code, 404)
+
+    # ---------- /api/practice/start ----------
+
+    def start(self, **body):
+        return self.client.post("/api/practice/start", json=body)
+
+    def chat_calls(self):
+        return [payload for endpoint, payload in self.ollama_calls if endpoint == "chat"]
+
+    def test_wrong_attempt_gets_tier_1_hint_with_sources(self):
+        response = self.start(intended_meaning="Saya makan nasi.", attempt_ja="私は食べますご飯を。")
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual((data["status"], data["tier"], data["tier_label"]),
+                         ("in_progress", 1, "Petunjuk 1"))
+        self.assertEqual(data["verdict"]["judged_by"], "llm")
+        self.assertEqual(data["message"], HINT["message"])
+        self.assertIsNone(data["sentence"])          # no corrected sentence at Tier 1
+        self.assertTrue(data["sources"])
+        self.assertEqual(data["retrieval"]["grammar_points"], ["語順 (verb at the end)"])
+        self.assertEqual(len(self.chat_calls()), 2)  # query rewriting + Tier 1
+
+    def test_accepted_answer_is_solved_without_the_model(self):
+        response = self.start(case_id="case-01", attempt_ja="私はご飯を食べます。")
+        data = response.json()
+        self.assertEqual((data["status"], data["tier"]), ("solved", 0))
+        self.assertEqual(data["generated_by"], "deterministic")
+        self.assertEqual(data["verdict"]["judged_by"], "reference")
+        self.assertEqual(data["sentence"]["ja"], "私はご飯を食べます。")
+        self.assertTrue(data["sentence"]["romaji"])
+        self.assertEqual(self.chat_calls(), [])      # zero chat calls
+
+    def test_model_saying_correct_solves_free_practice_at_tier_0(self):
+        self.practice_reply = dict(HINT, attempt_is_correct=True, error_focus="none",
+                                   message="Betul!")
+        data = self.start(intended_meaning="Saya makan nasi.", attempt_ja="私はご飯を食べます。").json()
+        self.assertEqual((data["status"], data["tier"], data["tier_label"]), ("solved", 0, None))
+        self.assertEqual(data["verdict"]["judged_by"], "llm")
+
+    def test_case_sentence_stays_wrong_even_if_model_says_correct(self):
+        self.practice_reply = dict(HINT, attempt_is_correct=True)
+        data = self.start(case_id="case-01").json()   # meaning + attempt come from the case
+        self.assertEqual((data["status"], data["tier"]), ("in_progress", 1))
+        self.assertEqual(data["verdict"]["judged_by"], "case")
+        self.assertTrue(data["verdict"]["llm_said_correct"])
+        self.assertIn(prompts.KNOWN_WRONG_LINE, self.chat_calls()[-1]["messages"][0]["content"])
+        self.assertTrue(data["guard"]["leak_checked"])
+
+    def test_turn_and_item_are_saved(self):
+        data = self.start(case_id="case-01").json()
+        item = store.get_item(self.db_path, data["item_id"])
+        self.assertEqual((item["status"], item["tier"]), ("in_progress", 1))
+        self.assertEqual(item["session"]["mode"], "evaluation")
+        self.assertEqual(len(item["turns"]), 1)
+        self.assertEqual(item["turns"][0]["verdict"]["judged_by"], "case")
+
+    def test_unknown_case_or_session_is_404(self):
+        self.assertEqual(self.start(case_id="case-99").status_code, 404)
+        self.assertEqual(self.start(case_id="case-01", session_id="nope").status_code, 404)
+
+    def test_start_without_texts_or_case_is_422(self):
+        self.assertEqual(self.start(intended_meaning="Saya makan nasi.").status_code, 422)
+        self.assertEqual(self.start(intended_meaning="Saya makan nasi.", attempt_ja="  ").status_code, 422)
+
+    def test_failed_generation_is_logged_and_tier_does_not_move(self):
+        self.practice_down = True
+        response = self.start(case_id="case-01")
+        self.assertEqual(response.status_code, 503)
+        with closing(sqlite3.connect(self.db_path)) as db:
+            item_id, status, tier = db.execute("SELECT id, status, tier FROM items").fetchone()
+        self.assertEqual((status, tier), ("new", 0))
+        turn = store.get_item(self.db_path, item_id)["turns"][0]
+        self.assertIn("Ollama", turn["response"]["error"])
+
+    # ---------- /api/practice/{item_id}/turn and GET ----------
+
+    def turn(self, item_id, **body):
+        return self.client.post(f"/api/practice/{item_id}/turn", json=body)
+
+    def test_help_twice_goes_to_tier_3_and_reveals_the_sentence(self):
+        item_id = self.start(intended_meaning="Saya makan nasi.", attempt_ja="私は食べますご飯を。").json()["item_id"]
+        second = self.turn(item_id, event="help").json()
+        self.assertEqual((second["status"], second["tier"], second["tier_label"]),
+                         ("in_progress", 2, "Petunjuk 2"))
+        self.assertEqual(second["verdict"]["judged_by"], "not_judged")
+        self.assertIsNone(second["sentence"])
+        third = self.turn(item_id, event="help").json()
+        self.assertEqual((third["status"], third["tier"]), ("revealed", 3))
+        self.assertEqual(third["sentence"]["ja"], "私はご飯を食べます。")
+        self.assertEqual(third["sentence"]["ms"], "Saya makan nasi.")
+        self.assertTrue(third["sentence"]["romaji"])
+        self.assertEqual(third["sources"], second["sources"])   # pinned for the whole item
+
+    def test_turn_sends_previous_attempts_and_last_hint(self):
+        item_id = self.start(intended_meaning="Saya makan nasi.", attempt_ja="私は食べますご飯を。").json()["item_id"]
+        self.turn(item_id, event="attempt", attempt_ja="私はご飯食べます。")
+        snapshot = json.loads(self.chat_calls()[-1]["messages"][1]["content"])
+        self.assertEqual(snapshot["tier"], 2)
+        self.assertEqual(snapshot["learner_attempt"], "私はご飯食べます。")
+        self.assertEqual(snapshot["previous_attempts"], ["私は食べますご飯を。"])
+        self.assertEqual(snapshot["previous_hint"], HINT["message"])
+        self.assertEqual(snapshot["likely_grammar_points"], ["語順 (verb at the end)"])  # from start
+
+    def test_case_attempt_with_accepted_answer_is_solved_at_current_tier(self):
+        item_id = self.start(case_id="case-01").json()["item_id"]
+        calls_before = len(self.chat_calls())
+        data = self.turn(item_id, event="attempt", attempt_ja="私はご飯を食べます").json()
+        self.assertEqual((data["status"], data["tier"]), ("solved", 1))
+        self.assertEqual(data["generated_by"], "deterministic")
+        self.assertEqual(len(self.chat_calls()), calls_before)   # no model call
+        self.assertEqual(store.get_item(self.db_path, item_id)["solved_at_tier"], 1)
+
+    def test_case_item_uses_its_reference_answer(self):
+        item_id = self.start(case_id="case-09").json()["item_id"]
+        snapshot = json.loads(self.chat_calls()[-1]["messages"][1]["content"])
+        self.assertEqual(snapshot["reference_answer"], "これは本です。")    # hidden at Tier 1
+        self.turn(item_id, event="help")
+        third = self.turn(item_id, event="help").json()
+        # The fake model "corrects" to case-01's sentence; the case answer is shown instead.
+        self.assertEqual(third["sentence"]["ja"], "これは本です。")
+        self.assertEqual(third["sentence"]["ms"], "Ini buku.")
+        self.assertIn("model_sentence_replaced_by_reference", third["warnings"])
+
+    def test_free_practice_has_no_reference_answer(self):
+        self.start(intended_meaning="Saya makan nasi.", attempt_ja="私は食べますご飯を。")
+        snapshot = json.loads(self.chat_calls()[-1]["messages"][1]["content"])
+        self.assertNotIn("reference_answer", snapshot)
+
+    def test_turn_on_revealed_item_is_409(self):
+        item_id = self.start(case_id="case-01").json()["item_id"]
+        self.turn(item_id, event="help")
+        self.turn(item_id, event="help")
+        self.assertEqual(self.turn(item_id, event="help").status_code, 409)
+        self.assertEqual(self.turn(item_id, event="attempt", attempt_ja="x").status_code, 409)
+
+    def test_attempt_without_text_is_422_and_unknown_item_is_404(self):
+        item_id = self.start(case_id="case-01").json()["item_id"]
+        self.assertEqual(self.turn(item_id, event="attempt").status_code, 422)
+        self.assertEqual(self.turn(item_id, event="attempt", attempt_ja="  ").status_code, 422)
+        self.assertEqual(self.turn("nope", event="help").status_code, 404)
+        self.assertEqual(self.client.get("/api/practice/nope").status_code, 404)
+
+    def test_ollama_down_during_turn_keeps_the_tier(self):
+        item_id = self.start(case_id="case-01").json()["item_id"]
+        self.practice_down = True
+        self.assertEqual(self.turn(item_id, event="help").status_code, 503)
+        item = store.get_item(self.db_path, item_id)
+        self.assertEqual((item["status"], item["tier"]), ("in_progress", 1))
+        self.assertIn("error", item["turns"][-1]["response"])
+        self.practice_down = False
+        self.assertEqual(self.turn(item_id, event="help").json()["tier"], 2)  # same button again
+
+    def test_get_returns_item_and_turns_in_order(self):
+        item_id = self.start(case_id="case-01").json()["item_id"]
+        self.turn(item_id, event="help")
+        self.turn(item_id, event="help")
+        data = self.client.get(f"/api/practice/{item_id}").json()
+        self.assertEqual(data["status"], "revealed")
+        self.assertEqual([t["n"] for t in data["turns"]], [1, 2, 3])
+        self.assertEqual([t["event"] for t in data["turns"]], ["attempt", "help", "help"])
+        self.assertEqual([t["tier"] for t in data["turns"]], [1, 2, 3])
+
+    # ---------- /api/annotate ----------
+
+    def test_annotate_returns_romaji_in_order_without_the_model(self):
+        response = self.client.post("/api/annotate", json={"texts": ["ねこ", "これは本です。"]})
+        self.assertEqual(response.status_code, 200)
+        items = response.json()["items"]
+        self.assertEqual([item["text"] for item in items], ["ねこ", "これは本です。"])
+        self.assertEqual(items[0]["romaji"].lower(), "neko")
+        self.assertTrue(items[1]["romaji_engine"])
+        self.assertEqual(self.chat_calls(), [])
+
+    def test_annotate_limits_are_422(self):
+        for body in ({"texts": ["ねこ"] * 21},   # more than 20 strings
+                     {"texts": ["あ" * 201]},     # a string longer than 200 characters
+                     {"texts": []}):              # nothing to annotate
+            with self.subTest(size=len(body["texts"])):
+                self.assertEqual(self.client.post("/api/annotate", json=body).status_code, 422)
+        self.assertEqual(self.client.post("/api/annotate", json={"texts": ["あ" * 200]}).status_code, 200)
 
 
 if __name__ == "__main__":

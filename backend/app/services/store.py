@@ -65,3 +65,103 @@ def log_ask(db_path, *, question, level, explain_lang, sources, retrieval, resul
                  to_json(result["warnings"]), result["model"], result["model_digest"],
                  result["eval_count"], to_json(timing), created))
     return item_id
+
+# ---- Practice items and turns: Phase 2, Step 14 ----
+
+# Turn fields, named like the columns. JSON columns are written and read WITHOUT "_json".
+TURN_FIELDS = ("event", "learner_text", "tier", "raw_output", "model", "model_digest",
+               "seed", "eval_count")
+TURN_JSON_FIELDS = ("verdict", "response", "prompt", "guard", "level", "warnings", "timing")
+
+
+def from_json(text):
+    return None if text is None else json.loads(text)
+
+
+def decode(row):
+    """A database row as a dict. "sources_json" comes back as "sources", already decoded."""
+    result = {}
+    for key in row.keys():
+        if key.endswith("_json"):
+            result[key[:-len("_json")]] = from_json(row[key])
+        else:
+            result[key] = row[key]
+    return result
+
+
+def create_session(db_path, *, mode, learner_level, explain_lang):
+    """Start a practice session. Returns its id."""
+    session_id = new_id()
+    with closing(sqlite3.connect(db_path)) as db:
+        with db:
+            db.execute("INSERT INTO sessions VALUES (?, ?, ?, ?, ?)",
+                       (session_id, now(), mode, learner_level, explain_lang))
+    return session_id
+
+
+def session_exists(db_path, session_id):
+    """True if a session with this id was saved before."""
+    with closing(sqlite3.connect(db_path)) as db:
+        row = db.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    return row is not None
+
+
+def create_item(db_path, *, session_id, case_id, intended_meaning, sources, retrieval):
+    """One sentence the learner works on. Starts as status "new", tier 0. Returns its id."""
+    item_id = new_id()
+    with closing(sqlite3.connect(db_path)) as db:
+        with db:
+            db.execute(
+                """INSERT INTO items (id, session_id, case_id, intended_meaning, status, tier,
+                       sources_json, retrieval_json, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (item_id, session_id, case_id, intended_meaning, "new", 0,
+                 to_json(sources), to_json(retrieval), now()))
+    return item_id
+
+
+def add_turn(db_path, item_id, **fields):
+    """Save one practice turn (also a failed one). Its number n (1, 2, 3...) is counted here.
+
+    fields use the column names: event=..., tier=..., verdict={...}, guard={...}. Returns n.
+    """
+    unknown = set(fields) - set(TURN_FIELDS) - set(TURN_JSON_FIELDS)
+    if unknown:
+        raise ValueError(f"Unknown turn fields: {sorted(unknown)}")
+    columns = {name: fields.get(name) for name in TURN_FIELDS}
+    columns.update({f"{name}_json": to_json(fields.get(name)) for name in TURN_JSON_FIELDS})
+
+    with closing(sqlite3.connect(db_path)) as db:
+        with db:  # count + insert in one transaction
+            count = db.execute("SELECT COUNT(*) FROM turns WHERE item_id = ?",
+                               (item_id,)).fetchone()[0]
+            columns.update(item_id=item_id, n=count + 1, created_at=now())
+            # Column names come from the fixed lists above, never from user input.
+            names = ", ".join(columns)
+            marks = ", ".join("?" for _ in columns)
+            db.execute(f"INSERT INTO turns ({names}) VALUES ({marks})", tuple(columns.values()))
+    return count + 1
+
+
+def update_item(db_path, item_id, *, status, tier, solved_at_tier=None):
+    """Save the item's new state after a turn (from scaffold.advance())."""
+    with closing(sqlite3.connect(db_path)) as db:
+        with db:
+            db.execute("UPDATE items SET status = ?, tier = ?, solved_at_tier = ? WHERE id = ?",
+                       (status, tier, solved_at_tier, item_id))
+
+
+def get_item(db_path, item_id):
+    """The item, its session settings and all its turns in order. None if the id is unknown."""
+    with closing(sqlite3.connect(db_path)) as db:
+        db.row_factory = sqlite3.Row  # rows can be read by column name
+        row = db.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
+        if row is None:
+            return None
+        session = db.execute("SELECT * FROM sessions WHERE id = ?", (row["session_id"],)).fetchone()
+        turns = db.execute("SELECT * FROM turns WHERE item_id = ? ORDER BY n",
+                           (item_id,)).fetchall()
+    item = decode(row)
+    item["session"] = decode(session) if session else None
+    item["turns"] = [decode(turn) for turn in turns]
+    return item

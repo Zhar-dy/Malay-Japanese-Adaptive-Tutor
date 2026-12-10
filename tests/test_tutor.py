@@ -1,0 +1,177 @@
+"""Tests for practice turns, with Ollama faked (no model needed)."""
+import json
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from backend.app import prompts
+from backend.app.services import tutor
+
+SETTINGS = SimpleNamespace(llm_base_url="http://fake", llm_model="qwen3.5:4b", llm_keep_alive="5m")
+SOURCES = [{"ref": "S1", "chunk_id": "openjlpt:grammar:x", "jlpt_level": "N5", "text": "語順 rule"}]
+HINT = {"attempt_is_correct": False, "error_focus": "word_order",
+        "message": "Semak kedudukan kata kerja. Di mana ia patut berada? [S1]"}
+CASE = {"intended_meaning_ms": "Saya makan nasi."}
+
+
+class PracticeTurnTest(unittest.TestCase):
+    def setUp(self):
+        self.calls = []                     # every request the code sends to the fake Ollama
+        self.reply = json.dumps(HINT, ensure_ascii=False)
+        self.done_reason = "stop"
+        patch = mock.patch("backend.app.ollama_client.call", side_effect=self.fake_ollama)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def fake_ollama(self, base_url, endpoint, payload=None, timeout=300):
+        self.calls.append((endpoint, payload))
+        if endpoint == "tags":
+            return {"models": [{"name": SETTINGS.llm_model, "digest": "llm-digest"}]}
+        return {"model": SETTINGS.llm_model, "message": {"content": self.reply},
+                "done_reason": self.done_reason, "eval_count": 30, "prompt_eval_count": 900}
+
+    def turn(self, **overrides):
+        args = dict(tier=1, intended_meaning="Saya makan nasi.", attempt="私は食べますご飯を。",
+                    previous_attempts=[], previous_hint="", sources=SOURCES, seed=None)
+        args.update(overrides)
+        return tutor.practice_turn(SETTINGS, **args)
+
+    def chat_payload(self):
+        return [payload for endpoint, payload in self.calls if endpoint == "chat"][0]
+
+    def test_valid_json_gives_the_fields(self):
+        result = self.turn()
+        self.assertEqual(result["verdict"], {"attempt_is_correct": False, "judged_by": "llm",
+                                             "error_focus": "word_order"})
+        self.assertEqual(result["message"], HINT["message"])
+        self.assertIsNone(result["corrected_ja"])
+        self.assertEqual(result["warnings"], [])
+
+    def test_invalid_json_is_reported_not_raised(self):
+        self.reply = "Ini bukan JSON"
+        result = self.turn()
+        self.assertEqual(result["verdict"]["judged_by"], "unparsed")
+        self.assertFalse(result["verdict"]["attempt_is_correct"])
+        self.assertEqual(result["message"], "Ini bukan JSON")
+        self.assertIn("unparsed_output", result["warnings"])
+
+    def test_truncated_reply_is_warned(self):
+        self.done_reason = "length"
+        self.assertIn("generation_truncated", self.turn()["warnings"])
+
+    def test_tier_3_returns_corrected_sentence(self):
+        self.reply = json.dumps(dict(HINT, corrected_ja="私はご飯を食べます。",
+                                     translation_ms="Saya makan nasi."), ensure_ascii=False)
+        result = self.turn(tier=3)
+        self.assertEqual(result["corrected_ja"], "私はご飯を食べます。")
+
+    def test_request_shape(self):
+        self.turn(tier=2)
+        payload = self.chat_payload()
+        self.assertIs(payload["think"], False)                       # top level
+        self.assertEqual(payload["format"], prompts.tier_schema(2))  # top level
+        self.assertEqual(payload["options"]["num_predict"], 384)     # Tier 2 limit
+        self.assertNotIn("seed", payload["options"])
+
+    def test_seed_goes_inside_options_when_given(self):
+        self.turn(seed=42)
+        self.assertEqual(self.chat_payload()["options"]["seed"], 42)
+
+    def test_tier_3_shows_the_reference_not_the_model_sentence(self):
+        self.reply = json.dumps(dict(HINT, corrected_ja="私は椅子の上にいます。",
+                                     translation_ms="Saya di atas kerusi."), ensure_ascii=False)
+        reply = self.turn(tier=3, reference_ja="私はいすに座ります。")
+        self.assertEqual(reply["corrected_ja"], "私はいすに座ります。")
+        self.assertIn("model_sentence_replaced_by_reference", reply["warnings"])
+
+    def test_tier_3_without_reference_keeps_the_model_sentence(self):
+        self.reply = json.dumps(dict(HINT, corrected_ja="私はご飯を食べます。",
+                                     translation_ms="Saya makan nasi."), ensure_ascii=False)
+        self.assertEqual(self.turn(tier=3)["corrected_ja"], "私はご飯を食べます。")
+
+    def test_known_wrong_overrides_a_correct_verdict(self):
+        self.reply = json.dumps(dict(HINT, attempt_is_correct=True), ensure_ascii=False)
+        verdict = self.turn(known_wrong=True)["verdict"]
+        self.assertFalse(verdict["attempt_is_correct"])
+        self.assertEqual(verdict["judged_by"], "case")
+        self.assertTrue(verdict["llm_said_correct"])   # what the model said is kept
+
+    def test_deterministic_solved_makes_no_model_call(self):
+        result = tutor.deterministic_solved(CASE)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(result["verdict"]["judged_by"], "reference")
+        self.assertEqual(set(result), set(self.turn()))  # same keys as a model reply
+
+
+class ParseTierReplyTest(unittest.TestCase):
+    def test_wrong_type_is_rejected(self):
+        text = json.dumps(dict(HINT, attempt_is_correct="no"))
+        self.assertIsNone(tutor.parse_tier_reply(text, 1))
+
+    def test_unknown_error_focus_is_rejected(self):
+        text = json.dumps(dict(HINT, error_focus="spelling"))
+        self.assertIsNone(tutor.parse_tier_reply(text, 1))
+
+    def test_tier_3_needs_corrected_sentence(self):
+        self.assertIsNone(tutor.parse_tier_reply(json.dumps(HINT), 3))
+
+CASE_01 = {"intended_meaning_ms": "Saya makan nasi.",
+           "accepted_answers_ja": ["私はご飯を食べます。"], "leak_patterns_ja": None}
+LEAK = dict(HINT, message="Ayat yang betul: 私はご飯を食べます。 [S1]")
+
+
+class GuardedTurnTest(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        self.replies = []                   # one reply per chat call, in order
+        patch = mock.patch("backend.app.ollama_client.call", side_effect=self.fake_ollama)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def fake_ollama(self, base_url, endpoint, payload=None, timeout=300):
+        self.calls.append((endpoint, payload))
+        if endpoint == "tags":
+            return {"models": [{"name": SETTINGS.llm_model, "digest": "llm-digest"}]}
+        content = json.dumps(self.replies.pop(0), ensure_ascii=False)
+        return {"model": SETTINGS.llm_model, "message": {"content": content},
+                "done_reason": "stop", "eval_count": 30, "prompt_eval_count": 900}
+
+    def guarded(self, case=CASE_01, tier=1):
+        return tutor.guarded_turn(
+            SETTINGS, case, tier=tier, intended_meaning="Saya makan nasi.",
+            attempt="私は食べますご飯を。", previous_attempts=[], previous_hint="", sources=SOURCES)
+
+    def chat_count(self):
+        return sum(1 for endpoint, _ in self.calls if endpoint == "chat")
+
+    def test_clean_reply_needs_one_call(self):
+        self.replies = [HINT]
+        guard = self.guarded()["guard"]
+        self.assertTrue(guard["leak_checked"])
+        self.assertFalse(guard["leak_detected"])
+        self.assertEqual(self.chat_count(), 1)
+
+    def test_leak_then_clean_is_regenerated_strictly(self):
+        self.replies = [LEAK, HINT]
+        reply = self.guarded()
+        self.assertTrue(reply["guard"]["regenerated"])
+        self.assertFalse(reply["guard"]["replaced"])
+        self.assertEqual(reply["message"], HINT["message"])
+        second_system = [p for e, p in self.calls if e == "chat"][1]["messages"][0]["content"]
+        self.assertIn(prompts.STRICT_LINE, second_system)
+
+    def test_two_leaks_use_the_neutral_hint(self):
+        self.replies = [LEAK, LEAK]
+        reply = self.guarded()
+        self.assertTrue(reply["guard"]["replaced"])
+        self.assertEqual(reply["message"], prompts.NEUTRAL_HINT_MS)
+        self.assertEqual(self.chat_count(), 2)
+
+    def test_item_without_case_is_not_checked(self):
+        self.replies = [LEAK]
+        reply = self.guarded(case=None)
+        self.assertFalse(reply["guard"]["leak_checked"])
+        self.assertEqual(self.chat_count(), 1)
+        
+if __name__ == "__main__":
+    unittest.main()

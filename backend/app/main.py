@@ -5,9 +5,9 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from backend.app import rag_adapter
-from backend.app.services import store
+from backend.app.services import cases, store
 from backend.app.config import ROOT, load_settings
-from backend.app.routers import health, rag
+from backend.app.routers import annotate, evalcases, health, practice, rag
 
 settings = load_settings()
 
@@ -17,8 +17,10 @@ async def lifespan(app):
     # Runs ONCE when the server starts, before the first request.
     app.state.settings = settings
     store.init_db(settings.app_db_path)
+    app.state.cases = cases.load_cases()
     try:
         app.state.index_info, app.state.entries = rag_adapter.load_index(settings.index_path)
+        app.state.entries = app.state.entries + rag_adapter.load_extra_entries(settings.extra_index_path, app.state.index_info)
         app.state.index_error = None
     except Exception as exc:
         # Keep the server running so /api/health can explain what is wrong.
@@ -36,6 +38,9 @@ app = FastAPI(
 )
 app.include_router(rag.router)
 app.include_router(health.router)
+app.include_router(evalcases.router)
+app.include_router(practice.router)
+app.include_router(annotate.router)
 
 # Serve the web page. Mounted LAST so the /api/... routes are matched first.
 app.mount("/", StaticFiles(directory=ROOT / "frontend", html=True), name="frontend")

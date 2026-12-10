@@ -1,0 +1,91 @@
+"""Tests for the practice prompts (no Ollama needed)."""
+import unittest
+import json
+
+from backend.app import prompts
+
+
+class TierSchemaTest(unittest.TestCase):
+    def test_hint_tiers_have_no_corrected_sentence(self):
+        for tier in (1, 2):
+            props = prompts.tier_schema(tier)["properties"]
+            self.assertNotIn("corrected_ja", props)
+            self.assertNotIn("translation_ms", props)
+
+    def test_tier_3_has_corrected_sentence(self):
+        schema = prompts.tier_schema(3)
+        self.assertIn("corrected_ja", schema["properties"])
+        self.assertIn("translation_ms", schema["required"])
+
+    def test_verdict_comes_first(self):
+        self.assertEqual(list(prompts.tier_schema(1)["properties"])[0], "attempt_is_correct")
+
+    def test_tier_3_writes_the_sentence_before_the_message(self):
+        keys = list(prompts.tier_schema(3)["properties"])
+        self.assertLess(keys.index("corrected_ja"), keys.index("message"))
+        self.assertEqual(prompts.tier_schema(3)["required"], keys)
+
+    def test_error_focus_allows_none(self):
+        enum = prompts.tier_schema(1)["properties"]["error_focus"]["enum"]
+        self.assertIn("none", enum)
+
+    def test_unknown_tier_is_rejected(self):
+        with self.assertRaises(ValueError):
+            prompts.tier_schema(4)
+
+SOURCES = [{"ref": "S1", "chunk_id": "openjlpt:grammar:x", "jlpt_level": "N5", "text": "語順 rule"}]
+
+
+def build(**overrides):
+    args = dict(tier=1, intended_meaning="Saya makan nasi.", attempt="私は食べますご飯を。",
+                previous_attempts=[], previous_hint="", sources=SOURCES)
+    args.update(overrides)
+    return prompts.practice_messages(**args)
+
+
+class PracticeMessagesTest(unittest.TestCase):
+    def test_only_current_tier_instruction_is_sent(self):
+        system = build(tier=1)[0]["content"]
+        self.assertIn(prompts.TIER_INSTRUCTIONS[1], system)
+        self.assertNotIn(prompts.TIER_INSTRUCTIONS[3], system)
+
+    def test_user_message_is_json_with_expected_keys(self):
+        data = json.loads(build()[1]["content"])
+        self.assertEqual(set(data), {"tier", "intended_meaning", "learner_attempt",
+                                     "likely_grammar_points", "previous_attempts",
+                                     "previous_hint", "reference_data"})
+        self.assertEqual(data["reference_data"][0]["reference"], "S1")
+
+    def test_reference_answer_only_for_case_items(self):
+        self.assertNotIn("reference_answer", json.loads(build()[1]["content"]))
+        hint = build(tier=1, reference_ja="私はご飯を食べます。")
+        self.assertEqual(json.loads(hint[1]["content"])["reference_answer"], "私はご飯を食べます。")
+        self.assertIn(prompts.REFERENCE_HINT_LINE, hint[0]["content"])      # keep it secret
+        full = build(tier=3, reference_ja="私はご飯を食べます。")[0]["content"]
+        self.assertIn(prompts.REFERENCE_FULL_LINE, full)                    # copy it at Tier 3
+        self.assertNotIn(prompts.REFERENCE_HINT_LINE, full)
+
+    def test_grammar_points_are_sent_in_order(self):
+        data = json.loads(build(grammar_points=["です (copula desu)", "は (topic particle)"])[1]["content"])
+        self.assertEqual(data["likely_grammar_points"], ["です (copula desu)", "は (topic particle)"])
+        self.assertEqual(json.loads(build()[1]["content"])["likely_grammar_points"], [])
+
+    def test_long_previous_hint_is_cut(self):
+        data = json.loads(build(previous_hint="a" * 500)[1]["content"])
+        self.assertEqual(len(data["previous_hint"]), prompts.MAX_HINT_CHARS)
+
+    def test_english_adds_english_line(self):
+        self.assertIn(prompts.ENGLISH_LINE, build(explain_lang="en")[0]["content"])
+        self.assertNotIn(prompts.ENGLISH_LINE, build()[0]["content"])
+
+    def test_strict_adds_strict_line(self):
+        self.assertIn(prompts.STRICT_LINE, build(strict=True)[0]["content"])
+        self.assertNotIn(prompts.STRICT_LINE, build()[0]["content"])
+
+    def test_known_wrong_adds_its_line(self):
+        self.assertIn(prompts.KNOWN_WRONG_LINE, build(known_wrong=True)[0]["content"])
+        self.assertNotIn(prompts.KNOWN_WRONG_LINE, build()[0]["content"])
+
+
+if __name__ == "__main__":
+    unittest.main()

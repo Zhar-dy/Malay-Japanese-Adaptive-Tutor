@@ -52,7 +52,7 @@ Copy-Item .env.example .env
 
 | URL | What it is |
 | --- | --- |
-| http://127.0.0.1:8000/ | Ask page (Tanya tatabahasa) |
+| http://127.0.0.1:8000/ | The tutor page: practice chat (Latihan ayat) and grammar questions (Tanya tatabahasa) |
 | http://127.0.0.1:8000/docs | Interactive API documentation |
 | http://127.0.0.1:8000/api/health | Status of Ollama, the index, the classifier and VOICEVOX |
 

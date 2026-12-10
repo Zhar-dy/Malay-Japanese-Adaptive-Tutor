@@ -1,4 +1,5 @@
 import * as api from "./api.js";
+import { japaneseRun, playButton, showCredit } from "./audio.js";
 import { T } from "./strings.js";
 
 const $ = (id) => document.getElementById(id);
@@ -24,15 +25,30 @@ function chip(ref, onChip) {
   return button;
 }
 
+// Japanese text in a reply (2+ kana/kanji, may include 、。！？・ inside): click to hear it.
+const JA_RUN = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff々][\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff々、。！？・]*/g;
+const JA_PUNCT = /[、。！？・]/g;
+
+function appendWithJapanese(target, text) {
+  let last = 0;
+  for (const m of text.matchAll(JA_RUN)) {
+    if (m[0].replace(JA_PUNCT, "").length < 2) continue; // a lone particle like を stays text
+    target.append(text.slice(last, m.index), japaneseRun(m[0]));
+    last = m.index + m[0].length;
+  }
+  target.append(text.slice(last));
+}
+
 function appendWithChips(target, text, known, onChip) {
   let last = 0;
   for (const m of text.matchAll(CITE)) {
     const refs = m[1] ? m[1].split(/\s*,\s*/) : [`S${m[2]}`];
     if (!refs.every((ref) => known.has(ref))) continue; // unknown ref: leave as text
-    target.append(text.slice(last, m.index), ...refs.map((ref) => chip(ref, onChip)));
+    appendWithJapanese(target, text.slice(last, m.index));
+    target.append(...refs.map((ref) => chip(ref, onChip)));
     last = m.index + m[0].length;
   }
-  target.append(text.slice(last));
+  appendWithJapanese(target, text.slice(last));
 }
 
 function renderTutorText(text, sources, onChip) {
@@ -256,8 +272,10 @@ function tutorBubble(data) {
 
 function sentenceCard(sentence) {
   const card = el("div", "sentence-card");
-  const ja = el("p", "ja", sentence.ja);
-  ja.lang = "ja";
+  const ja = el("p", "ja");
+  const jaText = el("span", null, sentence.ja);
+  jaText.lang = "ja";
+  ja.append(jaText, " ", playButton(sentence.ja));
   card.append(el("div", "card-title", T.card.title), ja);
   if (sentence.romaji) {
     const romaji = el("p", "romaji", sentence.romaji);
@@ -393,4 +411,5 @@ $("question").addEventListener("keydown", (e) => {
 
 syncPracticeControls();
 refreshHealth();
+showCredit();
 setInterval(refreshHealth, HEALTH_EVERY_MS);

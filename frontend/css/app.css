@@ -82,3 +82,14 @@ textarea[readonly] { background: var(--panel); color: var(--muted); }
 .dot-warn::before { background: var(--warn); }
 .dot-bad::before { background: var(--bad); }
 .dot-off::before { background: var(--off); }
+
+/* ---- Audio (Phase 3B) ---- */
+.play-btn { width: 1.9rem; height: 1.9rem; padding: 0; border-radius: 50%; font-size: .8rem;
+            line-height: 1; vertical-align: middle; color: #0b5cad; border-color: #6e9fd6; }
+.play-btn.playing { background: #0b5cad; color: #fff; }
+.audio-note { margin-left: .4rem; color: var(--muted); }
+.ja-run { font: inherit; padding: 0 .1rem; border: none; border-bottom: 1px dotted #6e9fd6;
+          border-radius: 3px; background: none; color: inherit; cursor: pointer; }
+.ja-run:hover, .ja-run.playing { background: #e8f1fb; }
+.ja-romaji { margin: 0 .3rem; color: var(--muted); }
+.credit { margin-top: 2rem; text-align: center; color: var(--muted); }

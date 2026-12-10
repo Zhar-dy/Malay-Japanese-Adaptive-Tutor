@@ -67,6 +67,16 @@ export const T = {
   },
   truncated: "Jawapan model terpotong.",
 
+  // Audio (Phase 3B)
+  audio: {
+    play: "Dengar",
+    runTitle: "Klik untuk dengar dan lihat romaji",
+    auto: "auto",
+    browserVoice: "suara pelayar (VOICEVOX tidak dibuka)",
+    noVoice: "audio tidak tersedia",
+    credit: (credit) => `Suara: ${credit}`,
+  },
+
   generating: (s) => `Menjana… ${s} s`,
   doneIn: (s) => `Siap dalam ${s} s`,
   sourceLink: "Sumber asal",

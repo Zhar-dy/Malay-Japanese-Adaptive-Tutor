@@ -52,3 +52,29 @@ export const practiceStart = (body) => post("/api/practice/start", body);
 export const practiceTurn = (itemId, body) =>
   post(`/api/practice/${encodeURIComponent(itemId)}/turn`, body);
 export const annotate = (texts) => post("/api/annotate", { texts });
+export const ttsSpeakers = () => request("/api/tts/speakers");
+
+// Audio comes back as a WAV blob, not JSON, so it has its own small fetch.
+export async function tts(text) {
+  let response;
+  try {
+    response = await fetch("/api/tts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+  } catch (err) {
+    throw new ApiError(0, err.message);
+  }
+  if (!response.ok) {
+    let message = response.statusText;
+    try {
+      const data = await response.json();
+      if ("detail" in data) message = detailText(data.detail);
+    } catch {
+      // keep the status text
+    }
+    throw new ApiError(response.status, message);
+  }
+  return { blob: await response.blob(), cache: response.headers.get("X-TTS-Cache") };
+}

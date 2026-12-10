@@ -27,6 +27,30 @@ export const T = {
     empty: "Tulis soalan dahulu.",
   },
 
+  // Practice mode
+  practice: {
+    needMeaning: "Tulis maksud ayat dahulu.",
+    needAttempt: "Tulis ayat Jepun anda dahulu.",
+    you: "Anda",
+    tutor: "Tutor",
+    helpBubble: "Saya masih keliru.",
+    solved: "Betul!",
+    revealed: "Item selesai. Tekan Ayat baharu untuk mencuba ayat lain.",
+    solvedEnd: "Syabas! Tekan Ayat baharu untuk mencuba ayat lain.",
+    correct: "Betul",
+    notYet: "Belum betul",
+    judgedBy: {
+      reference: "padanan jawapan rujukan",
+      llm: "model AI",
+      case: "ayat kes (diketahui salah)",
+      unparsed: "output model tidak dapat dibaca, dianggap salah",
+    },
+    notJudged: "Tidak dinilai: anda minta bantuan",
+    judgedLine: (verdict, by) => `${verdict} · dinilai oleh ${by}`,
+    llmSaidCorrect: "model AI sendiri berkata betul",
+    focus: (f) => `fokus: ${f}`,
+  },
+
   generating: (s) => `Menjana… ${s} s`,
   doneIn: (s) => `Siap dalam ${s} s`,
   sourceLink: "Sumber asal",

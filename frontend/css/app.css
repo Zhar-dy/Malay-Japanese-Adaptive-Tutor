@@ -20,6 +20,36 @@ textarea { width: 100%; font: inherit; box-sizing: border-box; }
 .error { color: #b00020; }
 small { color: var(--muted); }
 
+button { font: inherit; padding: .35rem .9rem; border-radius: 6px; border: 1px solid #bbb;
+         background: #fff; cursor: pointer; }
+button.primary { background: #0b5cad; border-color: #0b5cad; color: #fff; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+select { font: inherit; }
+
+/* ---- Mode switch ---- */
+.modes { display: flex; gap: .25rem; margin-bottom: 1rem; }
+.mode { border-radius: 999px; }
+.mode[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: #fff; }
+
+/* ---- Practice ---- */
+.field { display: block; margin: .5rem 0; }
+.field textarea { display: block; margin-top: .2rem; }
+textarea[readonly] { background: var(--panel); color: var(--muted); }
+.thread { list-style: none; padding: 0; margin: 0 0 1rem; display: flex; flex-direction: column; gap: .6rem; }
+.bubble { padding: .6rem .9rem; border-radius: 10px; max-width: 90%; }
+.bubble .who { display: flex; align-items: baseline; gap: .5rem; font-size: .8rem; color: var(--muted); }
+.bubble .text { white-space: pre-wrap; }
+.bubble.learner { align-self: flex-end; background: #e8f1fb; }
+.bubble.learner.help .text { font-style: italic; }
+.bubble.tutor { align-self: flex-start; background: var(--panel); border-left: 4px solid var(--off); }
+.bubble.tier-1 { border-left-color: #6e9fd6; }
+.bubble.tier-2 { border-left-color: #b083d4; }
+.bubble.tier-3 { border-left-color: #d68a3a; }
+.bubble.tier-solved { border-left-color: var(--ok); }
+.badge { font-weight: 600; color: var(--text); }
+.tier-solved .badge { color: var(--ok); }
+.judged { display: block; margin-top: .3rem; }
+
 /* ---- Top bar ---- */
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem;
           flex-wrap: wrap; padding: .75rem 0; border-bottom: 1px solid var(--line); margin-bottom: 1rem; }

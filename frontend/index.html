@@ -12,25 +12,66 @@
     <ul id="health" class="health" aria-label="Status sistem"></ul>
   </header>
 
+  <nav class="modes" aria-label="Mod">
+    <button type="button" class="mode" data-mode="practice" aria-pressed="true">Latihan ayat</button>
+    <button type="button" class="mode" data-mode="ask" aria-pressed="false">Tanya tatabahasa</button>
+  </nav>
+
   <main>
-    <p><small>Tanya tatabahasa · Phase 2 prototype</small></p>
+    <!-- Practice: the learner writes a sentence, the tutor gives hints tier by tier. -->
+    <section id="practice-mode">
+      <ol id="thread" class="thread" aria-live="polite"></ol>
 
-    <textarea id="question" rows="3" maxlength="1000"
-              placeholder="Contoh: Apakah fungsi partikel wa?"></textarea>
-    <div class="row">
-      <label>Tahap
-        <select id="level">
-          <option value="">Semua</option>
-          <option>N5</option><option>N4</option><option>N3</option><option>N2</option><option>N1</option>
-        </select>
+      <label class="field">Apa yang anda mahu katakan? <small>(Bahasa Melayu atau Inggeris)</small>
+        <textarea id="meaning" rows="2" maxlength="500"
+                  placeholder="Contoh: Saya makan nasi."></textarea>
       </label>
-      <button id="ask">Tanya</button>
-      <span id="status"></span>
-    </div>
+      <label class="field">Ayat Jepun anda
+        <textarea id="attempt" rows="2" maxlength="500" lang="ja"
+                  placeholder="Contoh: 私はご飯を食べます。"></textarea>
+      </label>
 
-    <div id="answer" hidden></div>
-    <ul id="warnings"></ul>
-    <div id="sources"></div>
+      <div class="row">
+        <label>Tahap
+          <select id="learner-level">
+            <option selected>N5</option><option>N4</option><option>N3</option><option>N2</option><option>N1</option>
+          </select>
+        </label>
+        <label>Bahasa penerangan
+          <select id="explain-lang">
+            <option value="ms" selected>Bahasa Melayu</option>
+            <option value="en">English</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="row">
+        <button id="send" class="primary">Hantar cubaan</button>
+        <button id="help" disabled>Saya masih keliru</button>
+        <button id="new-item">Ayat baharu</button>
+        <span id="practice-status"></span>
+      </div>
+    </section>
+
+    <!-- Ask: a free grammar question answered from the grammar sources. -->
+    <section id="ask-mode" hidden>
+      <textarea id="question" rows="3" maxlength="1000"
+                placeholder="Contoh: Apakah fungsi partikel wa?"></textarea>
+      <div class="row">
+        <label>Tahap
+          <select id="level">
+            <option value="">Semua</option>
+            <option>N5</option><option>N4</option><option>N3</option><option>N2</option><option>N1</option>
+          </select>
+        </label>
+        <button id="ask" class="primary">Tanya</button>
+        <span id="status"></span>
+      </div>
+
+      <div id="answer" hidden></div>
+      <ul id="warnings"></ul>
+      <div id="sources"></div>
+    </section>
   </main>
 
   <script type="module" src="js/practice.js"></script>

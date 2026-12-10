@@ -52,7 +52,7 @@ def load_settings(env_file=ROOT / ".env"):
         eval_seed=int(get("EVAL_SEED", "259")),
         classifier_dir=path("CLASSIFIER_DIR", "models/jlpt-bert"),
         voicevox_url=get("VOICEVOX_URL", "http://127.0.0.1:50021").rstrip("/"),
-        voicevox_speaker=int(get("VOICEVOX_SPEAKER", "1")),
+        voicevox_speaker=int(get("VOICEVOX_SPEAKER", "14")),
         app_db_path=path("APP_DB_PATH", "data/app/tutor.sqlite3"),
         extra_index_path=path("EXTRA_INDEX_PATH", "data/indexes/grammar_extra.sqlite3"),
     )

@@ -38,8 +38,8 @@ On a new device, follow the checklist at the top of [docs/RUNNING.md](docs/RUNNI
 1. Download the grammar data and build both indexes, then try the command-line scripts: [docs/RAG_SETUP.md](docs/RAG_SETUP.md).
 2. Start the web app: [docs/RUNNING.md](docs/RUNNING.md).
 
-Requirements: Python 3.10+ and [Ollama](https://ollama.com) with the `embeddinggemma:300m` and `qwen3.5:4b` models. The web app's Python packages are listed in `requirements-web.txt`; the command-line scripts use only the standard library. The BERT notebook runs on Google Colab and installs its own packages. Development so far was done on Windows with a 4 GB GPU, where the generation model runs partly on the CPU.
-Development uses Python 3.15.1. There, `uvicorn[standard]` does not install (its `pyyaml` dependency does not build), so plain `uvicorn` is used.
+Requirements: Python 3.11–3.14 (64-bit) and [Ollama](https://ollama.com) with the `embeddinggemma:300m` and `qwen3.5:4b` models. The web app's Python packages are listed in `requirements-web.txt`, and the optional BERT level check's in `requirements-classifier.txt`; the command-line scripts use only the standard library. The BERT notebook runs on Google Colab and installs its own packages. Development so far was done on Windows with a 4 GB GPU, where the generation model runs partly on the CPU.
+Development uses Python 3.14. Python 3.15 runs the web app but not the BERT level check, because `fugashi` (MeCab word splitting for the Japanese BERT tokenizer) has no Windows build for 3.15 yet.
 
 ## Repository Layout
 

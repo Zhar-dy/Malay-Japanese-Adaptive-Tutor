@@ -7,7 +7,7 @@ from [RUNNING.md](RUNNING.md) already created.
 ## 1. System Requirements
 
 - **OS:** Windows 10/11, macOS, or Linux
-- **Python:** >= 3.10 (development uses 3.15.1)
+- **Python:** >= 3.10 (development uses 3.14)
 - **Ollama:** Installed and running locally ([ollama.com](https://ollama.com))
 
 ## 2. Models Required

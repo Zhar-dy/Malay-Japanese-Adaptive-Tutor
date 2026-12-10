@@ -5,31 +5,36 @@ scripts, see [RAG_SETUP.md](RAG_SETUP.md).
 
 ## New device: everything in order
 
-1. Install Python and [Ollama](https://ollama.com), then clone the repository.
+1. Install Python 3.14 (64-bit) and [Ollama](https://ollama.com), then clone the repository.
 2. Create the virtual environment and install the packages (section 1 below).
 3. Pull the two models (section 1 below).
 4. Download `grammar.rag.jsonl` (RAG_SETUP.md, step 3.1).
 5. Build **both** indexes: the main one (step 3.2) and the supplementary one (step 3.3).
 6. Run the tests: `.venv\Scripts\python.exe -m unittest discover -s tests` (all should pass).
-7. Start the app (section 2 below) and open `/api/health`: the index should show 527 entries
+7. Optional (BERT level check): put the trained model in `models\jlpt-bert\` (section 1).
+8. Start the app (section 2 below) and open `/api/health`: the index should show 527 entries
    (526 main + 1 supplementary).
 
 ## 1. One-time setup
 
-Requirements: Windows 10/11, Python 3.10+, [Ollama](https://ollama.com), and both grammar
-indexes already built (`data/indexes/grammar.sqlite3` and `grammar_extra.sqlite3`, see
-RAG_SETUP.md).
+Requirements: Windows 10/11, Python 3.11–3.14 (64-bit), [Ollama](https://ollama.com), and
+both grammar indexes already built (`data/indexes/grammar.sqlite3` and
+`grammar_extra.sqlite3`, see RAG_SETUP.md).
 
-Development uses Python 3.15.1. There, `uvicorn[standard]` does not install (its `pyyaml`
-dependency does not build), so plain `uvicorn` is used.
+Development uses **Python 3.14**. Python 3.15 runs the web app but not the BERT level check:
+`fugashi` (MeCab word splitting for the Japanese BERT tokenizer) has no Windows wheel for 3.15
+yet. The level check's `torch` needs Python 3.11 or newer.
 
 ```powershell
-# Create and activate a virtual environment
-python -m venv .venv
+# Create and activate a virtual environment with Python 3.14
+py -3.14 -m venv .venv
 .venv\Scripts\Activate.ps1
 
 # Install the web dependencies
 pip install -r requirements-web.txt
+
+# Optional: the BERT level check (torch CPU build, about 1 GB)
+pip install -r requirements-classifier.txt
 
 # Download the two models
 ollama pull embeddinggemma:300m
@@ -38,6 +43,12 @@ ollama pull qwen3.5:4b
 # Create your settings file (every setting is optional)
 Copy-Item .env.example .env
 ```
+
+**BERT level check (optional).** Download the `final` folder that the Colab notebook saved
+in Google Drive (`My Drive/jlpt-bert/final`) and put its files in `models\jlpt-bert\`
+(`config.json`, `model.safetensors`, `metrics.json`, the tokenizer files). The
+`checkpoint-…` folders are not needed. Without the model or `requirements-classifier.txt`,
+the app still runs and the **Pengelas** dot stays grey.
 
 ## 2. Start the app
 

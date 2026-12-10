@@ -1,0 +1,8 @@
+# Phase 3A: the JLPT sentence-difficulty classifier (BERT), run on CPU.
+# Install after requirements-web.txt: pip install -r requirements-classifier.txt
+# Needs Python 3.14 or older: fugashi (MeCab word splitting for the Japanese BERT tokenizer)
+# has no Windows wheel for Python 3.15 yet. The PyPI torch wheel for Windows is the CPU build.
+torch==2.15.0
+transformers==5.27.0
+fugashi==1.5.2
+unidic-lite==1.0.8

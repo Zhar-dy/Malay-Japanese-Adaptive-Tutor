@@ -19,8 +19,8 @@ The planned system combines Retrieval-Augmented Generation (RAG), Japanese sente
 | Romaji | Automatic romaji (Janome word splitting + pykakasi), labelled "auto"; also `POST /api/annotate` for any Japanese text | `backend/app/services/romaji.py` |
 | Web page | Two modes: **Latihan ayat** (a practice chat that shows the hints tier by tier, the corrected sentence with romaji, and clickable `[S1]` sources) and **Tanya tatabahasa** (a free grammar question). A status bar shows whether Ollama, the index, the classifier and VOICEVOX are available | `frontend/` |
 | Log | Every answer and practice turn is saved locally with its sources, prompt, model version, and timings | `data/app/tutor.sqlite3` (not in Git) |
-| BERT classifier (offline) | `tohoku-nlp/bert-base-japanese-v3` fine-tuned on the WJTSentDiL subset to predict a sentence's JLPT level (N5–N1). Not yet used by the app | `notebooks/train_jlpt_bert_colab.ipynb` |
-| Tests | 134 automated tests. Ollama and the index are faked, except in the 4 RAG tests, which need the built index | `tests/` |
+| BERT level check | `tohoku-nlp/bert-base-japanese-v3` fine-tuned on Google Colab on the WJTSentDiL subset to predict a sentence's JLPT level (N5–N1). The app runs it on CPU (`POST /api/level`, about 30–90 ms per sentence) to estimate the level of the learner's sentence and of the tutor's Tier 3 sentence, and warns when the tutor's sentence is above the learner's level. Optional: without the model the app still runs | `notebooks/train_jlpt_bert_colab.ipynb`, `backend/app/services/level.py` |
+| Tests | 151 automated tests. Ollama and the index are faked, except in the 4 RAG tests, which need the built index | `tests/` |
 
 Everything runs on the local machine. Retrieval covers grammar only for now; vocabulary is published but not indexed.
 
@@ -156,7 +156,7 @@ WJTSentDiL
   → Content-safety cleanup (147 rows removed)
   → Published 99,381-sentence subset
   → Japanese BERT fine-tuning on Google Colab [done: 87.6% test accuracy on silver labels]
-  → Connection to the web app as a level check [planned]
+  → Connection to the web app as a level check [done: runs on CPU in the practice mode]
   → Independent evaluation [planned]
 ```
 
@@ -166,7 +166,7 @@ WJTSentDiL
 2. ~~Build a command-line RAG prototype.~~ Done; retrieval quality has not been formally evaluated yet.
 3. ~~Wrap the RAG pipeline in a local web application (FastAPI backend, static frontend).~~ Done as a bare version: search and ask endpoints, one ask page, and answer logging. Answer quality has not been evaluated yet.
 4. ~~Build tiered scaffolding (general cue → specific cue → full correction) driven by the learner's attempts.~~ Done: the tier logic, answer judge, leak guard, all three tiers, and the practice screen. Hint quality has not been formally evaluated yet.
-5. ~~Fine-tune and evaluate a Japanese BERT sentence-difficulty classifier using Google Colab as the training environment.~~ Training and the held-out test are done; running it locally on CPU inside the app is next.
+5. ~~Fine-tune and evaluate a Japanese BERT sentence-difficulty classifier using Google Colab as the training environment.~~ Training, the held-out test, and running it on CPU inside the app (as a level check on learner and tutor sentences) are done.
 6. Add Japanese text, Romaji, and Japanese Text-to-Speech using VOICEVOX.
 7. Build a lecturer evaluation mode and evaluate the completed prototype.
 

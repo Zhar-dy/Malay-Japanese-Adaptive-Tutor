@@ -209,6 +209,8 @@ async function ask() {
 // One item = one sentence the learner is working on. The backend owns the tier;
 // the page only keeps the ids it needs for the next turn.
 const practice = { sessionId: null, itemId: null, status: "new", busy: false };
+// The prototype targets N5 learners: grammar sources are N5 only.
+const LEARNER_LEVEL = "N5";
 
 function judgedLine(verdict) {
   const P = T.practice;
@@ -283,7 +285,6 @@ function syncPracticeControls() {
   const ended = practice.status === "solved" || practice.status === "revealed";
   const started = practice.itemId !== null;
   $("meaning").readOnly = practice.busy || started;
-  $("learner-level").disabled = practice.busy || started;
   $("explain-lang").disabled = practice.busy || started;
   $("attempt").disabled = practice.busy || ended;
   $("send").disabled = practice.busy || ended;
@@ -296,7 +297,7 @@ async function startItem(meaning, attempt) {
     session_id: practice.sessionId,
     intended_meaning: meaning,
     attempt_ja: attempt,
-    learner_level: $("learner-level").value,
+    learner_level: LEARNER_LEVEL,
     explain_lang: $("explain-lang").value,
   };
   try {

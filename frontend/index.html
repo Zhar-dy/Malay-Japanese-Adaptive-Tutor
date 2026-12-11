@@ -8,7 +8,13 @@
 </head>
 <body>
   <header class="topbar">
-    <h1>Tutor Jepun Adaptif</h1>
+    <div class="brand">
+      <span class="logo" aria-hidden="true">日</span>
+      <div>
+        <h1>Tutor Jepun Adaptif</h1>
+        <p class="tagline">Latihan ayat Jepun N5 untuk pelajar Malaysia</p>
+      </div>
+    </div>
     <ul id="health" class="health" aria-label="Status sistem"></ul>
   </header>
 
@@ -21,7 +27,18 @@
     <!-- Practice: the learner writes a sentence, the tutor gives hints tier by tier. -->
     <section id="practice-mode">
       <ol id="thread" class="thread" aria-live="polite"></ol>
+      <div class="empty-hint">
+        <p class="empty-title">Cuba tulis satu ayat Jepun</p>
+        <p>Tulis maksud anda dan cubaan ayat Jepun. Jika ada silap, tutor memberi petunjuk
+          berperingkat dahulu, bukan jawapan terus:</p>
+        <ol class="steps">
+          <li><span class="step t1">Petunjuk 1</span> di mana silapnya</li>
+          <li><span class="step t2">Petunjuk 2</span> peraturan dan contoh</li>
+          <li><span class="step t3">Pembetulan penuh</span> ayat betul, romaji dan audio</li>
+        </ol>
+      </div>
 
+      <div class="composer">
       <label class="field">Apa yang anda mahu katakan? <small>(Bahasa Melayu atau Inggeris)</small>
         <textarea id="meaning" rows="2" maxlength="500"
                   placeholder="Contoh: Saya makan nasi."></textarea>
@@ -46,12 +63,16 @@
         <button id="new-item">Ayat baharu</button>
         <span id="practice-status"></span>
       </div>
+      </div>
     </section>
 
     <!-- Ask: a free grammar question answered from the grammar sources. -->
     <section id="ask-mode" hidden>
+      <div class="composer">
+      <label class="field">Soalan tatabahasa anda
       <textarea id="question" rows="3" maxlength="1000"
                 placeholder="Contoh: Apakah fungsi partikel wa?"></textarea>
+      </label>
       <div class="row">
         <label>Tahap
           <select id="level">
@@ -61,6 +82,7 @@
         </label>
         <button id="ask" class="primary">Tanya</button>
         <span id="status"></span>
+      </div>
       </div>
 
       <div id="answer" hidden></div>

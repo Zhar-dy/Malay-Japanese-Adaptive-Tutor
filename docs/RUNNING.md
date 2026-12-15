@@ -79,6 +79,7 @@ still runs: the play buttons use the browser's own Japanese voice if Windows has
 | URL | What it is |
 | --- | --- |
 | http://127.0.0.1:8000/ | The tutor page: practice chat (Latihan ayat) and grammar questions (Tanya tatabahasa) |
+| http://127.0.0.1:8000/evaluate.html | Lecturer evaluation page (Penilaian Pensyarah): the 10 cases, tier by tier |
 | http://127.0.0.1:8000/docs | Interactive API documentation |
 | http://127.0.0.1:8000/api/health | Status of Ollama, the index, the classifier and VOICEVOX |
 
@@ -117,7 +118,81 @@ the 10 evaluation cases (`case_id` in the API) are judged against their validate
 Every turn, including failed ones, is saved in `data/app/tutor.sqlite3`. Read one item back
 with `GET /api/practice/{item_id}` (the `item_id` is in each practice response).
 
-## 4. Evaluation scripts
+## 4. Lecturer evaluation page
+
+`http://127.0.0.1:8000/evaluate.html` runs the 10 evaluation cases with fixed settings
+(N5, top-k 3, seed 259, Malay explanations), so every run of a case uses the same input.
+
+- **Left:** the cases (a yellow **DRAF** tag means the case has not been reviewed yet).
+- **Middle:** the chosen case (meaning, learner sentence; the reference answer stays hidden
+  until **Tunjuk**) and the buttons **Jalankan Tier 1**, **Tier seterusnya**, **Jalankan semua
+  tier** and **Set semula**. **Cubaan disemak** sends another sentence of your own (for example
+  the correct one, to see **Betul!**).
+- **Right:** the RAG & level inspector for the selected tutor reply: **Sumber** (retrieved
+  grammar and scores), **Tahap** (BERT level of the learner and tutor sentences), **Scaffold**
+  (tier, Bloom level, who judged it), **Sistem** (model, digest, seed, times) and **Mentah**
+  (the full prompt and the model's raw output). Click any tutor reply to inspect it.
+
+**Ulang tayang (Replay).** Under the case list, pick a saved run (made by `run_cases.py`,
+section 6) instead of **Langsung**. A purple bar shows that it is a replay; the same buttons
+then show the saved replies at once, with their original times. The model is not called, so
+Replay works even with Ollama closed.
+
+**Eksport & cetak.** Under Ulang tayang:
+
+| Button | What you get |
+| --- | --- |
+| CSV semua kes | One row per case × tier (input, hint, sentence, sources, levels, warnings, times). With a saved run selected: that run; otherwise the newest live item of each case. Opens in Excel |
+| JSON item ini | Everything about the current item, including every prompt and raw output |
+| Cetak kes ini | Prints the case on screen |
+| Cetak semua kes | Prints all 10 cases of the selected saved run, one case per A4 page. Choose **Save as PDF** in the print dialog for a file |
+
+The same files are at `GET /api/export/eval.csv` (add `?run_id=run_…` for a saved run) and
+`GET /api/export/items/{item_id}.json`.
+
+## 5. Evaluation session checklist
+
+**A few days before**
+
+1. The 10 cases are reviewed and no longer **DRAF** (`review_status` in `data/eval/cases.json`).
+2. Make a fresh saved run with the reviewed cases (about 17 minutes; section 6), then check it
+   in Replay: all 10 cases, three tiers each.
+3. Rehearse once on the laptop you will use: start everything as below, run one case live,
+   replay all 10, export the CSV, print to PDF.
+4. Run the tests (section 8). Don't change code after the rehearsal unless something is broken.
+
+**On the day, in this order**
+
+1. Plug the laptop in (the GPU is slower on battery) and close games and other GPU-heavy apps.
+2. Open **Ollama**, then check that both models are there: `ollama list`.
+3. Open **VOICEVOX** (for audio). Wait until its window has loaded.
+4. Optional: in `.env`, set `LLM_KEEP_ALIVE=2h` so the model stays loaded during pauses
+   (the default `10m` unloads it after 10 quiet minutes, and the next reply is slower).
+5. Start the server (section 2) and open `http://127.0.0.1:8000/evaluate.html`.
+6. Check the dots: **Ollama**, **Indeks**, **Pengelas** and **VOICEVOX** green.
+7. Warm up: run Tier 1 of one case and wait for the reply (the first one loads the model).
+   Then press **Set semula**.
+8. Check that the reviewed run is listed under **Ulang tayang**.
+
+**During the session**
+
+- Live replies take about a minute for Tier 1 and 15–45 seconds for Tiers 2–3. If that is
+  too slow, or Ollama fails, switch **Ulang tayang** to the saved run and carry on: the replies
+  are the same model's, recorded with the same settings.
+- Don't run `run_cases.py` during the session: it uses the same GPU.
+- Every live reply is saved in `data/app/tutor.sqlite3`, so nothing is lost if the page is
+  reloaded.
+
+**After the session**
+
+1. Download **CSV semua kes** (live: the newest item of each case, so the session's own
+   replies; a case not run in the session shows its last earlier item, check `item_id`) and
+   print **Cetak semua kes** of the saved run to PDF.
+2. Copy `data/app/eval_runs/` and `data/app/tutor.sqlite3` somewhere safe. A saved run's CSV
+   export reads the log, so keep both together.
+3. Stop the server with `Ctrl + C`.
+
+## 6. Evaluation scripts
 
 Run from the project folder with Ollama open. Output goes to `data/app/eval_runs/`
 (git-ignored).
@@ -131,7 +206,21 @@ Run from the project folder with Ollama open. Output goes to `data/app/eval_runs
 .venv\Scripts\python.exe scripts\eval\check_structured_output.py --tier 1 --runs 3
 ```
 
-## 5. Settings (`.env`)
+**Saved run for Replay** (`run_cases.py`). Plays every case like a learner who stays stuck
+(the case sentence, then the next tier until the full correction) and saves
+`data/app/eval_runs/run_<date>-<time>.json`. It talks to the running server, so start the
+server first (section 2). 10 cases take about 17 minutes; the file is saved after every case.
+
+```powershell
+.venv\Scripts\python.exe scripts\eval\run_cases.py
+# Only some cases, or English explanations
+.venv\Scripts\python.exe scripts\eval\run_cases.py --cases case-01,case-04
+.venv\Scripts\python.exe scripts\eval\run_cases.py --explain-lang en
+```
+
+A run with a failed case is listed as **tidak lengkap**; run it again when Ollama is fine.
+
+## 7. Settings (`.env`)
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -145,7 +234,7 @@ Run from the project folder with Ollama open. Output goes to `data/app/eval_runs
 
 See `.env.example` for all settings.
 
-## 6. Run the tests
+## 8. Run the tests
 
 Most tests fake Ollama, the index and VOICEVOX, so they need none of them:
 
@@ -155,7 +244,7 @@ Most tests fake Ollama, the index and VOICEVOX, so they need none of them:
 
 `test_rag.py` uses the real local index.
 
-## 7. Troubleshooting
+## 9. Troubleshooting
 
 | Problem | Likely cause and fix |
 | --- | --- |
@@ -173,3 +262,7 @@ Most tests fake Ollama, the index and VOICEVOX, so they need none of them:
 | The play button says "audio tidak tersedia" | VOICEVOX is closed and Windows has no Japanese voice. Open VOICEVOX, or add the Japanese speech voice in Windows settings |
 | VOICEVOX is open but the browser voice is still used (`/api/tts` returns 502) | `VOICEVOX_SPEAKER` is not a valid voice id. Pick one from `/api/tts/speakers` and restart the server |
 | `data/app/tts_cache/` is large | Safe to delete; sentences are made again when played |
+| **Ulang tayang** lists no runs | No file in `data/app/eval_runs/` yet. Run `run_cases.py` (section 6) |
+| Replay says "Kes ini tiada dalam larian tersimpan ini" | The run was made with `--cases` and skipped this case |
+| **Cetak semua kes** is greyed out | It prints a saved run: pick one under **Ulang tayang** first |
+| The CSV of a saved run has "item not found in the log" | The run file was copied without `data/app/tutor.sqlite3`. Copy both |

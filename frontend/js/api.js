@@ -48,6 +48,8 @@ function post(path, body) {
 export const health = () => request("/api/health");
 export const ask = (body) => post("/api/ask", body);
 export const getCases = () => request("/api/eval/cases");
+export const evalConfig = () => request("/api/eval/config");
+export const practiceItem = (itemId) => request(`/api/practice/${encodeURIComponent(itemId)}`);
 export const practiceStart = (body) => post("/api/practice/start", body);
 export const practiceTurn = (itemId, body) =>
   post(`/api/practice/${encodeURIComponent(itemId)}/turn`, body);

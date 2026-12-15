@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ms">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Penilaian Pensyarah · Tutor Jepun Adaptif</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body class="wide">
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">日</span>
+      <div>
+        <h1>Tutor Jepun Adaptif</h1>
+        <p class="tagline">Mod Penilaian Pensyarah: setiap kes dijalankan tier demi tier</p>
+      </div>
+    </div>
+    <ul id="health" class="health" aria-label="Status sistem"></ul>
+  </header>
+  <nav class="pages" aria-label="Halaman">
+    <a href="index.html">Latihan</a>
+    <a href="evaluate.html" aria-current="page">Penilaian Pensyarah</a>
+  </nav>
+
+  <div class="eval-layout">
+    <!-- Left: the 10 evaluation cases and the fixed run settings. -->
+    <aside class="eval-cases">
+      <h2>Kes penilaian</h2>
+      <ol id="case-list" class="case-list"></ol>
+      <small id="eval-settings" class="eval-settings"></small>
+    </aside>
+
+    <!-- Middle: the chosen case, its turns and the controls. -->
+    <main class="eval-main">
+      <section id="case-detail" class="case-detail">
+        <p class="muted-center">Pilih satu kes di sebelah kiri.</p>
+      </section>
+
+      <ol id="eval-thread" class="thread" aria-live="polite"></ol>
+
+      <div id="eval-controls" class="composer" hidden>
+        <div class="row">
+          <button id="run-tier1" class="primary" type="button">Jalankan Tier 1</button>
+          <button id="next-tier" type="button">Tier seterusnya</button>
+          <button id="run-all" type="button">Jalankan semua tier</button>
+          <button id="reset" type="button">Set semula</button>
+        </div>
+        <label class="field revised">Cubaan disemak (pilihan)
+          <small>Taip ayat lain untuk melihat laluan "Betul!" atau petunjuk baharu.</small>
+          <span class="revised-row">
+            <textarea id="revised" rows="1" maxlength="500" lang="ja"></textarea>
+            <button id="send-revised" type="button">Hantar cubaan</button>
+          </span>
+        </label>
+        <span id="eval-status"></span>
+      </div>
+    </main>
+
+    <!-- Right: RAG & Level Inspector for the selected tutor turn. -->
+    <aside class="inspector" aria-label="Pemeriksa RAG & Tahap">
+      <h2>Pemeriksa RAG &amp; Tahap</h2>
+      <div id="inspector-tabs" class="tabs" role="tablist"></div>
+      <div id="inspector-body" class="inspector-body"></div>
+    </aside>
+  </div>
+
+  <!-- Opens when a [S1] chip is clicked. -->
+  <aside id="drawer" class="drawer" hidden aria-labelledby="drawer-title">
+    <div class="drawer-head">
+      <h2 id="drawer-title"></h2>
+      <button id="drawer-close" type="button">Tutup</button>
+    </div>
+    <small id="drawer-meta"></small>
+    <pre id="drawer-text"></pre>
+    <a id="drawer-link" target="_blank" rel="noopener" hidden>Sumber asal</a>
+  </aside>
+
+  <footer class="credit"><small id="tts-credit" hidden></small></footer>
+
+  <script type="module" src="js/evaluate.js"></script>
+</body>
+</html>

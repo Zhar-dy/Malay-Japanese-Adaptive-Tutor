@@ -217,6 +217,11 @@ class ApiTest(unittest.TestCase):
         response = self.client.get("/api/eval/cases/case-99")
         self.assertEqual(response.status_code, 404)
 
+    def test_eval_config_gives_the_fixed_seed_and_n5(self):
+        data = self.client.get("/api/eval/config").json()
+        self.assertEqual(data, {"seed": main.settings.eval_seed, "learner_level": "N5",
+                                "top_k": 3, "level_mode": "at_or_below"})
+
     # ---------- /api/practice/start ----------
 
     def start(self, **body):

@@ -1,5 +1,6 @@
 """Calls the language model for /api/ask (Phase 2 adds hints here)."""
 import json
+import re
 import threading
 import time
 
@@ -66,13 +67,25 @@ def parse_tier_reply(text, tier):
     return data
 
 
+# "S2" or "(S2)" written without square brackets (seen in a 10-case run).
+BARE_MARKER = re.compile(r"\(S([1-9])\)|(?<![\[\w])S([1-9])(?![\]\w])")
+
+
+def bracket_markers(message, source_count):
+    """Write bare source markers as [S#], only for sources that were supplied."""
+    def fix(match):
+        number = int(match.group(1) or match.group(2))
+        return f"[S{number}]" if number <= source_count else match.group(0)
+    return BARE_MARKER.sub(fix, message)
+
+
 def practice_turn(settings, *, tier, intended_meaning, attempt, previous_attempts,
                   previous_hint, sources, explain_lang="ms", seed=None, strict=False,
-                  known_wrong=False, grammar_points=None, reference_ja=None):
+                  known_wrong=False, grammar_points=None, reference_ja=None, case_focus=None):
     """Ask the model for ONE reply at this tier. A bad reply is reported, never raised."""
     messages = prompts.practice_messages(tier, intended_meaning, attempt, previous_attempts,
                                          previous_hint, sources, explain_lang, strict,
-                                         known_wrong, grammar_points, reference_ja)
+                                         known_wrong, grammar_points, reference_ja, case_focus)
     options = dict(ASK_OPTIONS, num_predict=NUM_PREDICT[tier])
     if seed is not None:
         options["seed"] = seed  # only when given: same seed + same input = same reply
@@ -83,7 +96,7 @@ def practice_turn(settings, *, tier, intended_meaning, attempt, previous_attempt
         result = ollama_client.chat(
             settings.llm_base_url, settings.llm_model, messages,
             keep_alive=settings.llm_keep_alive, think=False,
-            options=options, format_schema=prompts.tier_schema(tier))
+            options=options, format_schema=prompts.tier_schema(tier, known_wrong))
         generate_ms = round((time.perf_counter() - start) * 1000)
 
     warnings = []
@@ -104,6 +117,7 @@ def practice_turn(settings, *, tier, intended_meaning, attempt, previous_attempt
     else:
         verdict = {"attempt_is_correct": data["attempt_is_correct"], "judged_by": "llm",
                    "error_focus": data["error_focus"]}
+    data["message"] = bracket_markers(data["message"], len(sources))
     if tier >= 2:  # Tier 1 only points where to look, so it may have nothing to cite
         warnings += rag_adapter.citation_warnings(data["message"], len(sources))
 

@@ -55,6 +55,21 @@ class PracticeTurnTest(unittest.TestCase):
         self.assertEqual(result["message"], "Ini bukan JSON")
         self.assertIn("unparsed_output", result["warnings"])
 
+    def test_bare_source_marker_gets_brackets(self):
+        self.reply = json.dumps(dict(HINT, message="Bandingkan dengan contoh S1 dan (S1). Lihat S9."),
+                                ensure_ascii=False)
+        result = self.turn(tier=2)
+        self.assertEqual(result["message"], "Bandingkan dengan contoh [S1] dan [S1]. Lihat S9.")
+        self.assertNotIn("No [S1]-style source markers. Review the answer's grounding.", result["warnings"])
+
+    def test_bracket_markers_leaves_other_text(self):
+        self.assertEqual(tutor.bracket_markers("[S1] MS2 S1x S2", 3), "[S1] MS2 S1x [S2]")
+
+    def test_case_focus_reaches_the_prompt(self):
+        self.turn(case_focus={"error_category": "particle", "note": "n"})
+        system = self.chat_payload()["messages"][0]["content"]
+        self.assertIn(prompts.CASE_FOCUS_LINE, system)
+
     def test_truncated_reply_is_warned(self):
         self.done_reason = "length"
         self.assertIn("generation_truncated", self.turn()["warnings"])
@@ -88,6 +103,11 @@ class PracticeTurnTest(unittest.TestCase):
         self.reply = json.dumps(dict(HINT, corrected_ja="私はご飯を食べます。",
                                      translation_ms="Saya makan nasi."), ensure_ascii=False)
         self.assertEqual(self.turn(tier=3)["corrected_ja"], "私はご飯を食べます。")
+
+    def test_known_wrong_sends_a_false_only_schema(self):
+        self.turn(known_wrong=True)
+        verdict = self.chat_payload()["format"]["properties"]["attempt_is_correct"]
+        self.assertEqual(verdict["enum"], [False])
 
     def test_known_wrong_overrides_a_correct_verdict(self):
         self.reply = json.dumps(dict(HINT, attempt_is_correct=True), ensure_ascii=False)

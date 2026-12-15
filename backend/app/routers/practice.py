@@ -109,6 +109,9 @@ def play_turn(request, *, item, case, event, attempt, meaning, previous_attempts
                           grammar_points=item["retrieval"].get("grammar_points"),
                           # Case items: the validated answer (hidden at Tiers 1-2, shown at 3).
                           reference_ja=case["accepted_answers_ja"][0] if case else None,
+                          # Case items: the validated error type and note, so the hint aims right.
+                          case_focus={"error_category": case["error_category"],
+                                      "note": case.get("context_note")} if case else None,
                           explain_lang=explain_lang, seed=seed)
     except HTTPException as exc:
         store.add_turn(db_path, item["id"], event=event, learner_text=learner_text,

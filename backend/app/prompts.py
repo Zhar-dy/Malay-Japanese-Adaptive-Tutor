@@ -48,11 +48,21 @@ Jika cubaan pelajar sudah betul untuk maksud itu, tetapkan attempt_is_correct = 
 likely_grammar_points ialah titik tatabahasa yang mungkin salah atau tiada, dikenal pasti oleh sistem,
 yang paling penting dahulu. Gunakannya untuk memilih fokus, tetapi semak sendiri dengan cubaan pelajar:
 jangan sebut sesuatu sebagai tiada jika ia sudah ada dalam cubaan.
-Peraturan asas: です hanya mengikuti kata nama atau kata adjektif. Kata kerja bentuk masu sudah
-sopan dan tidak memerlukan です; jangan sekali-kali cadangkan です selepas kata kerja.
+Peraturan asas: です hanya mengikuti kata nama atau kata adjektif. Jangan sekali-kali cadangkan
+です selepas kata kerja. Sebut peraturan ini HANYA jika cubaan pelajar sendiri meletakkan です
+selepas kata kerja; jika tidak, jangan sebut langsung.
 Tahap bahan bukan ukuran tahap kemahiran pelajar.
 Tulis teks biasa sahaja; jangan guna Markdown seperti **tebal**.
 Jawab dalam format JSON yang ditetapkan sahaja.
+error_focus ialah jenis kesilapan UTAMA (pilih satu):
+- word_order: susunan kata salah (dalam bahasa Jepun kata kerja di hujung ayat)
+- particle: partikel salah atau tiada (は, が, を, に, で, の, か ...)
+- verb_form: bentuk atau kala kata kerja salah (contohnya bentuk lampau untuk kebiasaan)
+- politeness: bentuk biasa digunakan apabila bentuk sopan (ます/です) diperlukan
+- copula: です tiada atau salah selepas kata nama atau kata adjektif
+- vocabulary: perkataan yang salah dipilih
+- other: kesilapan lain, contohnya terjemahan terus yang tidak asli
+- none: tiada kesilapan
 """
 
 TIER_INSTRUCTIONS = {
@@ -65,6 +75,8 @@ Medan JSON: attempt_is_correct, error_focus, message.""",
     2: """Petunjuk khusus. Jangan beri ayat penuh yang betul. Nyatakan peraturan berkaitan daripada
 bahan rujukan, tunjukkan polanya, bandingkan dengan struktur Bahasa Melayu, dan beri SATU
 contoh lain daripada bahan rujukan (bukan ayat pelajar). Minta pelajar cuba semula.
+WAJIB: tandakan sumber peraturan itu dengan [S#] dalam ayat yang sama, dan tandakan contoh
+dengan [S#] sumbernya. Petunjuk tanpa [S#] tidak diterima.
 Maksimum 4 ayat.
 Medan JSON: attempt_is_correct, error_focus, message.""",
     3: """Pembetulan penuh. Tulis corrected_ja (ayat yang betul) dan translation_ms (terjemahan
@@ -94,18 +106,31 @@ REFERENCE_FULL_LINE = ("reference_answer ialah ayat yang betul yang telah disahk
                        "corrected_ja. Dalam message, terangkan hanya perbezaan antara learner_attempt "
                        "dan reference_answer.")
 
+# Case items only: the lecturer-validated error type and note, so the hint aims at the real
+# error (a 10-case run labelled 6 of 10 wrongly, and those hints went the wrong way).
+# The note is sent at Tier 3 only: some notes contain the answer (case-05 leaked it at Tier 2).
+CASE_FOCUS_LINE = ("error_category ialah jenis kesilapan yang telah disahkan untuk kes ini: tetapkan "
+                   "error_focus = error_category dan fokuskan petunjuk pada kesilapan itu sahaja.")
+CASE_NOTE_LINE = "case_note ialah nota guru tentang kesilapan ini; gunakannya dalam penerangan."
+
+
 # Fixed replies: no AI call, so no [S#] markers.
 CONFIRM_REFERENCE_MS = "Betul! Ayat anda sepadan dengan jawapan rujukan."
 NEUTRAL_HINT_MS = ("Semak semula ayat anda bahagian demi bahagian: susunan kata, partikel dan "
                    "bentuk kata kerja. Kemudian cuba sekali lagi.")
 
 
-def tier_schema(tier):
-    """The JSON shape the model must reply in. Only Tier 3 may contain the corrected sentence."""
+def tier_schema(tier, known_wrong=False):
+    """The JSON shape the model must reply in. Only Tier 3 may contain the corrected sentence.
+
+    known_wrong: the attempt is known to be wrong, so the verdict can only be false (told in the
+    prompt alone, the model still called a case sentence correct and wrote its hint that way).
+    """
     if tier not in TIER_INSTRUCTIONS:
         raise ValueError(f"tier must be 1, 2 or 3, not {tier!r}")
+    verdict = {"type": "boolean", "enum": [False]} if known_wrong else {"type": "boolean"}
     properties = {
-        "attempt_is_correct": {"type": "boolean"},  # first, so the verdict comes before the message
+        "attempt_is_correct": verdict,  # first, so the verdict comes before the message
         "error_focus": {"type": "string", "enum": ERROR_FOCUS},
     }
     if tier == 3:
@@ -118,17 +143,23 @@ def tier_schema(tier):
 
 def practice_messages(tier, intended_meaning, attempt, previous_attempts, previous_hint,
                       sources, explain_lang="ms", strict=False, known_wrong=False,
-                      grammar_points=None, reference_ja=None):
+                      grammar_points=None, reference_ja=None, case_focus=None):
     """System = base prompt + the CURRENT tier's instruction only; user = one JSON snapshot.
 
     grammar_points: what the query-rewriting step named (e.g. "です (copula desu)"), so the
     tutor sees the same diagnosis the search used. Names only, never the corrected sentence.
     reference_ja: a case's validated answer (case items only). Hidden at Tiers 1-2 (the leak
     guard checks), copied as the correction at Tier 3.
+    case_focus: {"error_category", "note"} of a case (case items only). The note only at Tier 3.
     """
     system = PRACTICE_SYSTEM_PROMPT + TIER_INSTRUCTIONS[tier] + "\n"
     if reference_ja:
         system += (REFERENCE_FULL_LINE if tier >= 3 else REFERENCE_HINT_LINE) + "\n"
+    case_note = case_focus.get("note") if case_focus and tier >= 3 else None
+    if case_focus:
+        system += CASE_FOCUS_LINE + "\n"
+    if case_note:
+        system += CASE_NOTE_LINE + "\n"
     if known_wrong:
         system += KNOWN_WRONG_LINE + "\n"
     if strict:
@@ -146,6 +177,10 @@ def practice_messages(tier, intended_meaning, attempt, previous_attempts, previo
     }
     if reference_ja:  # only for case items: free practice has no reference answer
         snapshot["reference_answer"] = reference_ja
+    if case_focus:
+        snapshot["error_category"] = case_focus["error_category"]
+        if case_note:
+            snapshot["case_note"] = case_note
     user = json.dumps(snapshot, ensure_ascii=False)
     return [
         {"role": "system", "content": system},

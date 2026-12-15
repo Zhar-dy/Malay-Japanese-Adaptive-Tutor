@@ -29,6 +29,11 @@ class TierSchemaTest(unittest.TestCase):
         enum = prompts.tier_schema(1)["properties"]["error_focus"]["enum"]
         self.assertIn("none", enum)
 
+    def test_known_wrong_allows_only_a_false_verdict(self):
+        self.assertEqual(prompts.tier_schema(1, known_wrong=True)["properties"]["attempt_is_correct"],
+                         {"type": "boolean", "enum": [False]})
+        self.assertNotIn("enum", prompts.tier_schema(1)["properties"]["attempt_is_correct"])
+
     def test_unknown_tier_is_rejected(self):
         with self.assertRaises(ValueError):
             prompts.tier_schema(4)
@@ -58,6 +63,30 @@ class PracticeMessagesTest(unittest.TestCase):
 
     def test_reference_answer_only_for_case_items(self):
         self.assertNotIn("reference_answer", json.loads(build()[1]["content"]))
+
+    def test_case_focus_only_for_case_items(self):
+        system, user = (m["content"] for m in build())
+        self.assertNotIn(prompts.CASE_FOCUS_LINE, system)
+        self.assertNotIn("error_category", json.loads(user))
+        focus = {"error_category": "copula", "note": "Polite Japanese needs です."}
+        system, user = (m["content"] for m in build(case_focus=focus))
+        self.assertIn(prompts.CASE_FOCUS_LINE, system)
+        data = json.loads(user)
+        self.assertEqual(data["error_category"], "copula")
+        # The note can contain the answer, so Tiers 1-2 never see it.
+        self.assertNotIn("case_note", data)
+        self.assertNotIn(prompts.CASE_NOTE_LINE, system)
+        system, user = (m["content"] for m in build(tier=3, case_focus=focus))
+        self.assertIn(prompts.CASE_NOTE_LINE, system)
+        self.assertEqual(json.loads(user)["case_note"], "Polite Japanese needs です.")
+
+    def test_every_error_type_is_explained(self):
+        system = build()[0]["content"]
+        for focus in prompts.ERROR_FOCUS:
+            self.assertIn(f"- {focus}:", system)
+
+    def test_tier_2_requires_a_source_marker(self):
+        self.assertIn("WAJIB", build(tier=2)[0]["content"])
         hint = build(tier=1, reference_ja="私はご飯を食べます。")
         self.assertEqual(json.loads(hint[1]["content"])["reference_answer"], "私はご飯を食べます。")
         self.assertIn(prompts.REFERENCE_HINT_LINE, hint[0]["content"])      # keep it secret

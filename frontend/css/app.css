@@ -213,6 +213,17 @@ body.wide { max-width: 1440px; }
 .replay-banner { margin: 0 0 .8rem; padding: .5rem .8rem; border-radius: 10px; font-size: .85rem;
                  background: #f3ecfb; border: 1px solid #d9c6f0; color: #5b3a87; }
 .replay-banner::before { content: "⟲ "; font-weight: 700; }
+
+/* ---- Export and print (Phase 3C) ---- */
+.export-box { display: flex; flex-direction: column; gap: .35rem; margin-top: .8rem; padding-top: .6rem;
+              border-top: 1px solid var(--line); }
+.export-box h3 { margin: 0 0 .1rem; font-size: .75rem; font-weight: 600; color: var(--muted); }
+.export-box button, .btn-link { padding: .3rem .6rem; font-size: .8rem; text-align: left; }
+.btn-link { display: block; border: 1px solid var(--line); border-radius: 8px; color: var(--accent);
+            text-decoration: none; font-weight: 500; }
+.btn-link:hover { background: var(--accent-soft); }
+.btn-link[hidden] { display: none; }
+.print-report { display: none; }
 body.replaying .revised { display: none; }
 .case-detail { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
                box-shadow: var(--shadow); padding: .9rem 1.1rem; margin-bottom: 1rem; }
@@ -282,4 +293,22 @@ body.replaying .revised { display: none; }
   .mode { flex: 1; }
   .step { min-width: 0; display: block; width: fit-content; margin-bottom: .1rem; }
   .row > button { flex: 1 1 auto; }
+}
+
+/* ---- Print: only the report, one case per page ---- */
+@media print {
+  @page { size: A4; margin: 14mm; }
+  body { max-width: none; padding: 0; background: #fff; font-size: 10pt; }
+  body > :not(.print-report) { display: none !important; }
+  .print-report { display: block; }
+  .print-case { break-after: page; }
+  .print-case:last-child { break-after: auto; }
+  .print-case h2 { margin: 0 0 .2rem; font-size: 14pt; }
+  .print-case h3 { margin: .8rem 0 .3rem; font-size: 11pt; border-bottom: 1px solid #999; }
+  .print-meta { margin: 0 0 .6rem; color: #444; font-size: 9pt; }
+  .print-dl { display: grid; grid-template-columns: 34mm 1fr; gap: .15rem .6rem; margin: 0; }
+  .print-dl dt { font-weight: 600; color: #333; }
+  .print-dl dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .print-turn { break-inside: avoid; }
+  .print-missing { font-style: italic; }
 }

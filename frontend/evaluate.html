@@ -31,6 +31,13 @@
       <label class="replay-pick">Ulang tayang
         <select id="replay-select"></select>
       </label>
+      <div class="export-box">
+        <h3>Eksport &amp; cetak</h3>
+        <a id="export-csv" class="btn-link" download>CSV semua kes</a>
+        <a id="export-json" class="btn-link" download hidden>JSON item ini</a>
+        <button id="print-case" type="button">Cetak kes ini</button>
+        <button id="print-all" type="button">Cetak semua kes</button>
+      </div>
     </aside>
 
     <!-- Middle: the chosen case, its turns and the controls. -->
@@ -78,6 +85,9 @@
     <pre id="drawer-text"></pre>
     <a id="drawer-link" target="_blank" rel="noopener" hidden>Sumber asal</a>
   </aside>
+
+  <!-- Filled just before printing: one case per page (report.js). -->
+  <section id="print-report" class="print-report"></section>
 
   <footer class="credit"><small id="tts-credit" hidden></small></footer>
 

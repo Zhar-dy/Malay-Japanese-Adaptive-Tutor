@@ -3,6 +3,7 @@
 import * as api from "./api.js";
 import { $, el, initPage, learnerBubble, showError, startTimer, tutorBubble } from "./common.js";
 import { renderInspector } from "./inspector.js";
+import { caseReport, printPages } from "./report.js";
 import { T } from "./strings.js";
 
 const E = T.evaluate;
@@ -14,7 +15,7 @@ const state = {
   itemId: null,
   status: "new",      // "new" until Tier 1 runs, then the item status
   tier: 0,
-  turns: [],          // [{ data, raw, rawError, ms, node }]
+  turns: [],          // [{ data, raw, rawError, ms, node, event, learnerText }]
   selected: null,     // index into turns shown in the inspector
   busy: false,
   replay: null,       // a saved run (Replay): turns come from the file, the model is not called
@@ -99,8 +100,9 @@ function selectTurn(index) {
   renderInspector(index === null ? null : state.turns[index]);
 }
 
-function addTutorTurn(data, ms, label = E.turnTime(ms)) {
-  const turn = { data, raw: null, rawError: false, ms, node: tutorBubble(data, label) };
+function addTutorTurn(data, ms, label, event, learnerText) {
+  const turn = { data, raw: null, rawError: false, ms, node: tutorBubble(data, label ?? E.turnTime(ms)),
+    event, learnerText };
   turn.node.classList.add("selectable");
   turn.node.tabIndex = 0;
   const index = state.turns.push(turn) - 1;
@@ -148,7 +150,8 @@ function replayStep() {
   state.itemId = data.item_id;
   state.status = data.status;
   state.tier = data.tier;
-  const shown = addTutorTurn(data, turn.seconds * 1000, E.savedTime(turn.seconds));
+  const shown = addTutorTurn(data, turn.seconds * 1000, E.savedTime(turn.seconds), turn.event,
+    turn.event === "help" ? null : c.learner_input_ja);
   shown.raw = turn.raw;
   selectTurn(state.turns.length - 1);
   $("eval-status").className = "";
@@ -210,7 +213,43 @@ function syncControls() {
   $("revised").disabled = state.busy || ended() || Boolean(state.replay);
   $("send-revised").disabled = state.busy || ended() || Boolean(state.replay);
   $("replay-select").disabled = state.busy;
+  syncExport();
   for (const button of document.querySelectorAll(".case-btn")) button.disabled = state.busy;
+}
+
+// ---- Export and print ----
+
+function syncExport() {
+  const runId = state.replay?.run_id ?? null;
+  $("export-csv").href = api.exportCsvUrl(runId);
+  $("export-csv").title = runId ? E.csvRun : E.csvLive;
+  $("export-json").hidden = state.itemId === null;
+  if (state.itemId !== null) $("export-json").href = api.exportItemUrl(state.itemId);
+  $("print-case").disabled = state.busy || !state.turns.length;
+  $("print-all").disabled = state.busy || !state.replay;
+  $("print-all").title = state.replay ? "" : E.printAllHint;
+}
+
+const reportMeta = () => ({ label: state.replay ? T.report.run(state.replay) : T.report.live(new Date()) });
+
+function printCase() {
+  const turns = state.turns.map((t, i) => ({
+    n: i + 1, event: t.event, learnerText: t.learnerText, seconds: t.ms / 1000, data: t.data,
+  }));
+  printPages([caseReport(currentCase(), turns, reportMeta())]);
+}
+
+// Every case of the saved run, one per page.
+function printAll() {
+  const meta = reportMeta();
+  printPages(state.cases.map((c) => {
+    const saved = state.replay.cases.find((s) => s.case_id === c.id);
+    const turns = saved && !saved.error ? saved.turns.map((t, i) => ({
+      n: i + 1, event: t.event, learnerText: t.event === "help" ? null : c.learner_input_ja,
+      seconds: t.seconds, data: t.response,
+    })) : [];
+    return caseReport(c, turns, { ...meta, missing: !saved ? E.notInRun : saved.error && E.failedInRun(saved.error) });
+  }));
 }
 
 // One request: Tier 1 (start), "help" (next tier) or a revised attempt.
@@ -245,7 +284,9 @@ async function step(kind) {
     state.status = data.status;
     state.tier = data.tier;
     if (kind === "revised") $("revised").value = "";
-    const turn = addTutorTurn(data, Math.round(performance.now() - started));
+    const turn = addTutorTurn(data, Math.round(performance.now() - started), undefined,
+      kind === "help" ? "help" : "attempt",
+      kind === "help" ? null : kind === "revised" ? revised : c.learner_input_ja);
     await loadRaw(turn);
     selectTurn(state.turns.length - 1);
     $("eval-status").textContent = ended() ? E.ended(state.status) : T.doneIn(timer.seconds());
@@ -319,6 +360,8 @@ $("run-all").addEventListener("click", () => run("all"));
 $("reset").addEventListener("click", () => { resetItem(); showReplayCaseNote(); });
 $("replay-select").addEventListener("change", (e) => setReplay(e.target.value));
 $("send-revised").addEventListener("click", () => run("revised"));
+$("print-case").addEventListener("click", printCase);
+$("print-all").addEventListener("click", printAll);
 $("revised").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && e.ctrlKey && !$("send-revised").disabled) run("revised");
 });

@@ -51,6 +51,10 @@ export const getCases = () => request("/api/eval/cases");
 export const evalConfig = () => request("/api/eval/config");
 export const evalRuns = () => request("/api/eval/runs");
 export const evalRun = (runId) => request(`/api/eval/runs/${encodeURIComponent(runId)}`);
+// Evidence export (plain links: the browser downloads the file).
+export const exportCsvUrl = (runId) =>
+  `/api/export/eval.csv${runId ? `?run_id=${encodeURIComponent(runId)}` : ""}`;
+export const exportItemUrl = (itemId) => `/api/export/items/${encodeURIComponent(itemId)}.json`;
 export const practiceItem = (itemId) => request(`/api/practice/${encodeURIComponent(itemId)}`);
 export const practiceStart = (body) => post("/api/practice/start", body);
 export const practiceTurn = (itemId, body) =>

@@ -165,3 +165,9 @@ def get_item(db_path, item_id):
     item["session"] = decode(session) if session else None
     item["turns"] = [decode(turn) for turn in turns]
     return item
+
+def latest_case_items(db_path):
+    """{case_id: item_id} of the newest item for each evaluation case (for the CSV export)."""
+    with closing(sqlite3.connect(db_path)) as db:
+        rows = db.execute("SELECT id, case_id FROM items WHERE case_id IS NOT NULL ORDER BY rowid").fetchall()
+    return {case_id: item_id for item_id, case_id in rows}  # later rows win

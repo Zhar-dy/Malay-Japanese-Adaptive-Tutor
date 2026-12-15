@@ -208,6 +208,12 @@ body.wide { max-width: 1440px; }
          color: #8a5a00; font-size: .65rem; font-weight: 700; letter-spacing: .04em; vertical-align: middle; }
 .eval-settings { display: block; margin-top: .8rem; padding-top: .6rem; border-top: 1px solid var(--line); font-size: .75rem; }
 
+.replay-pick { display: block; margin-top: .8rem; font-size: .75rem; font-weight: 600; color: var(--muted); }
+.replay-pick select { display: block; width: 100%; margin-top: .25rem; font-size: .8rem; font-weight: 400; }
+.replay-banner { margin: 0 0 .8rem; padding: .5rem .8rem; border-radius: 10px; font-size: .85rem;
+                 background: #f3ecfb; border: 1px solid #d9c6f0; color: #5b3a87; }
+.replay-banner::before { content: "⟲ "; font-weight: 700; }
+body.replaying .revised { display: none; }
 .case-detail { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
                box-shadow: var(--shadow); padding: .9rem 1.1rem; margin-bottom: 1rem; }
 .case-head { display: flex; align-items: center; gap: .6rem; margin-bottom: .4rem; }

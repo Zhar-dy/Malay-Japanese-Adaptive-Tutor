@@ -1,7 +1,7 @@
 """The 10 evaluation cases and the fixed settings for Lecturer Evaluation Mode (Phase 3C)."""
 from fastapi import APIRouter, HTTPException, Request
 
-from backend.app.services import cases
+from backend.app.services import cases, evalruns
 
 router = APIRouter(prefix="/api/eval")
 
@@ -28,3 +28,17 @@ def get_one_case(case_id: str, request: Request):
     if case is None:
         raise HTTPException(404, f"Unknown case: {case_id}")
     return case
+
+@router.get("/runs")
+def list_runs(request: Request):
+    """Saved runs (scripts/eval/run_cases.py), newest first, without their turns."""
+    return evalruns.list_runs(evalruns.runs_dir(request.app.state.settings))
+
+
+@router.get("/runs/{run_id}")
+def get_run(run_id: str, request: Request):
+    """One saved run with every case and turn, for Replay on the lecturer page."""
+    run = evalruns.load_run(evalruns.runs_dir(request.app.state.settings), run_id)
+    if run is None:
+        raise HTTPException(404, f"Unknown run: {run_id}")
+    return run

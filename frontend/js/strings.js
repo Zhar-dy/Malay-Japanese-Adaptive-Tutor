@@ -121,6 +121,19 @@ export const T = {
     rawOutput: "Output mentah model",
     noRaw: "Tiada (jawapan tetap, model tidak dipanggil).",
     rawFailed: "Prompt tidak dapat dimuatkan.",
+    // Replay of a saved run (scripts/eval/run_cases.py)
+    replay: "Ulang tayang",
+    live: "Langsung (model dipanggil)",
+    runOption: (r) => `${new Date(r.created_at).toLocaleString("ms-MY", { dateStyle: "short", timeStyle: "short" })}`
+      + ` · ${r.cases_done}/${r.cases_total} kes${r.complete ? "" : " (tidak lengkap)"}`,
+    noRuns: "Tiada larian tersimpan. Jalankan scripts/eval/run_cases.py.",
+    replayBanner: (run) => `Ulang tayang larian tersimpan · ${new Date(run.created_at).toLocaleString("ms-MY")}`
+      + ` · ${run.models.llm_model} (${(run.models.llm_digest || "?").slice(0, 12)}) · seed ${run.seed}`
+      + ` · ${run.explain_lang === "en" ? "English" : "BM"} · model tidak dipanggil`,
+    notInRun: "Kes ini tiada dalam larian tersimpan ini.",
+    failedInRun: (e) => `Kes ini gagal semasa larian disimpan: ${e}`,
+    replayDone: "Semua tier tersimpan telah ditunjukkan.",
+    savedTime: (s) => `${s.toFixed(1)} s (masa asal)`,
   },
 
   generating: (s) => `Menjana… ${s} s`,

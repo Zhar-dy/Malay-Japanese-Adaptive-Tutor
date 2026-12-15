@@ -17,6 +17,8 @@ const state = {
   turns: [],          // [{ data, raw, rawError, ms, node }]
   selected: null,     // index into turns shown in the inspector
   busy: false,
+  replay: null,       // a saved run (Replay): turns come from the file, the model is not called
+  replayNext: 0,      // index of the next saved turn to show
 };
 
 const currentCase = () => state.cases.find((c) => c.id === state.caseId);
@@ -97,8 +99,8 @@ function selectTurn(index) {
   renderInspector(index === null ? null : state.turns[index]);
 }
 
-function addTutorTurn(data, ms) {
-  const turn = { data, raw: null, rawError: false, ms, node: tutorBubble(data, E.turnTime(ms)) };
+function addTutorTurn(data, ms, label = E.turnTime(ms)) {
+  const turn = { data, raw: null, rawError: false, ms, node: tutorBubble(data, label) };
   turn.node.classList.add("selectable");
   turn.node.tabIndex = 0;
   const index = state.turns.push(turn) - 1;
@@ -124,16 +126,90 @@ async function loadRaw(turn) {
   }
 }
 
+// ---- Replay: the same controls, but each step shows the next saved turn ----
+
+function savedCase() {
+  return state.replay?.cases.find((c) => c.case_id === state.caseId) ?? null;
+}
+
+function replayLeft() {
+  const saved = savedCase();
+  return saved && !saved.error ? saved.turns.length - state.replayNext : 0;
+}
+
+function replayStep() {
+  const saved = savedCase();
+  const turn = saved.turns[state.replayNext++];
+  const c = currentCase();
+  $("eval-thread").append(turn.event === "help"
+    ? learnerBubble(E.helpBubble, true, E.lecturer)
+    : learnerBubble(c.learner_input_ja, false, E.learner));
+  const data = turn.response;
+  state.itemId = data.item_id;
+  state.status = data.status;
+  state.tier = data.tier;
+  const shown = addTutorTurn(data, turn.seconds * 1000, E.savedTime(turn.seconds));
+  shown.raw = turn.raw;
+  selectTurn(state.turns.length - 1);
+  $("eval-status").className = "";
+  $("eval-status").textContent = replayLeft() ? "" : E.replayDone;
+}
+
+function showReplayCaseNote() {
+  const saved = savedCase();
+  const note = !state.replay || !state.caseId ? ""
+    : !saved ? E.notInRun : saved.error ? E.failedInRun(saved.error) : "";
+  $("eval-status").className = note ? "error" : "";
+  $("eval-status").textContent = note;
+}
+
+async function setReplay(runId) {
+  state.replay = null;
+  if (runId) {
+    try {
+      state.replay = await api.evalRun(runId);
+    } catch (err) {
+      showError($("eval-status"), err);
+      $("replay-select").value = "";
+    }
+  }
+  $("replay-banner").hidden = !state.replay;
+  $("replay-banner").textContent = state.replay ? E.replayBanner(state.replay) : "";
+  document.body.classList.toggle("replaying", Boolean(state.replay));
+  resetItem();
+  showReplayCaseNote();
+}
+
+async function loadRuns() {
+  const select = $("replay-select");
+  select.replaceChildren(new Option(E.live, ""));
+  try {
+    const runs = await api.evalRuns();
+    for (const r of runs) select.append(new Option(E.runOption(r), r.run_id));
+    select.title = runs.length ? "" : E.noRuns;
+  } catch {
+    select.title = E.noRuns;
+  }
+}
+
 function syncControls() {
   const started = state.itemId !== null;
   const has = state.caseId !== null;
   $("eval-controls").hidden = !has;
-  $("run-tier1").disabled = state.busy || started;
-  $("next-tier").disabled = state.busy || !started || ended();
-  $("run-all").disabled = state.busy || ended();
+  if (state.replay) {
+    const left = replayLeft();
+    $("run-tier1").disabled = state.busy || started || !left;
+    $("next-tier").disabled = state.busy || !started || !left;
+    $("run-all").disabled = state.busy || !left;
+  } else {
+    $("run-tier1").disabled = state.busy || started;
+    $("next-tier").disabled = state.busy || !started || ended();
+    $("run-all").disabled = state.busy || ended();
+  }
   $("reset").disabled = state.busy || !started;
-  $("revised").disabled = state.busy || ended();
-  $("send-revised").disabled = state.busy || ended();
+  $("revised").disabled = state.busy || ended() || Boolean(state.replay);
+  $("send-revised").disabled = state.busy || ended() || Boolean(state.replay);
+  $("replay-select").disabled = state.busy;
   for (const button of document.querySelectorAll(".case-btn")) button.disabled = state.busy;
 }
 
@@ -184,6 +260,12 @@ async function step(kind) {
 }
 
 async function run(kind) {
+  if (state.replay) {
+    // Saved turns appear at once: "all" shows every remaining one.
+    do replayStep(); while (kind === "all" && replayLeft());
+    syncControls();
+    return;
+  }
   state.busy = true;
   syncControls();
   try {
@@ -201,7 +283,7 @@ async function run(kind) {
 }
 
 function resetItem() {
-  Object.assign(state, { itemId: null, status: "new", tier: 0, turns: [], selected: null });
+  Object.assign(state, { itemId: null, status: "new", tier: 0, turns: [], selected: null, replayNext: 0 });
   $("eval-thread").replaceChildren();
   $("eval-status").textContent = "";
   $("eval-status").className = "";
@@ -213,6 +295,7 @@ function resetItem() {
 function selectCase(id) {
   state.caseId = id;
   resetItem();
+  showReplayCaseNote();
   renderCaseList();
   renderCaseDetail();
   syncControls();
@@ -233,7 +316,8 @@ async function load() {
 $("run-tier1").addEventListener("click", () => run("tier1"));
 $("next-tier").addEventListener("click", () => run("help"));
 $("run-all").addEventListener("click", () => run("all"));
-$("reset").addEventListener("click", resetItem);
+$("reset").addEventListener("click", () => { resetItem(); showReplayCaseNote(); });
+$("replay-select").addEventListener("change", (e) => setReplay(e.target.value));
 $("send-revised").addEventListener("click", () => run("revised"));
 $("revised").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && e.ctrlKey && !$("send-revised").disabled) run("revised");
@@ -243,3 +327,4 @@ renderInspector(null);
 syncControls();
 initPage();
 load();
+loadRuns();

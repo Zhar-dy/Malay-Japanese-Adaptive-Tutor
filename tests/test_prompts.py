@@ -107,6 +107,43 @@ class PracticeMessagesTest(unittest.TestCase):
         self.assertIn(prompts.ENGLISH_LINE, build(explain_lang="en")[0]["content"])
         self.assertNotIn(prompts.ENGLISH_LINE, build()[0]["content"])
 
+    def test_english_replaces_the_answer_in_malay_line(self):
+        english = build(explain_lang="en")[0]["content"]
+        self.assertNotIn(prompts.MALAY_ANSWER_LINE, english)
+        self.assertIn(prompts.ENGLISH_ANSWER_LINE, english)
+        self.assertIn(prompts.MALAY_ANSWER_LINE, build()[0]["content"])
+
+    def test_english_tier_1_gets_english_example_hints(self):
+        self.assertIn(prompts.TIER1_EXAMPLES_MS, prompts.TIER_INSTRUCTIONS[1])  # still matches
+        english = build(tier=1, explain_lang="en")[0]["content"]
+        self.assertNotIn(prompts.TIER1_EXAMPLES_MS, english)
+        self.assertIn(prompts.TIER1_EXAMPLES_EN, english)
+        self.assertIn(prompts.TIER1_EXAMPLES_MS, build(tier=1)[0]["content"])
+
+    def test_english_tier_2_compares_with_english(self):
+        self.assertIn(prompts.COMPARE_MS, prompts.TIER_INSTRUCTIONS[2])  # still matches
+        english = build(tier=2, explain_lang="en")[0]["content"]
+        self.assertNotIn(prompts.COMPARE_MS, english)
+        self.assertIn(prompts.COMPARE_EN, english)
+        self.assertIn(prompts.COMPARE_MS, build(tier=2)[0]["content"])
+
+    def test_english_snapshot_ends_with_reply_language(self):
+        data = json.loads(build(explain_lang="en")[1]["content"])
+        self.assertEqual(list(data)[-1], "reply_language")
+        self.assertEqual(data["reply_language"], "English")
+        self.assertNotIn("reply_language", json.loads(build()[1]["content"]))
+
+    def test_english_tier_3_keeps_the_malay_translation(self):
+        self.assertIn(prompts.TRANSLATION_MS_LINE, build(tier=3, explain_lang="en")[0]["content"])
+        self.assertNotIn(prompts.TRANSLATION_MS_LINE, build(tier=1, explain_lang="en")[0]["content"])
+        self.assertNotIn(prompts.TRANSLATION_MS_LINE, build(tier=3)[0]["content"])
+
+    def test_english_ask_prompt_swaps_the_answer_line(self):
+        english = prompts.system_prompt("en")
+        self.assertNotIn(prompts.MALAY_ANSWER_LINE, english)
+        self.assertIn(prompts.ENGLISH_ANSWER_LINE, english)
+        self.assertTrue(english.endswith(prompts.ENGLISH_LINE))
+
     def test_strict_adds_strict_line(self):
         self.assertIn(prompts.STRICT_LINE, build(strict=True)[0]["content"])
         self.assertNotIn(prompts.STRICT_LINE, build()[0]["content"])

@@ -146,12 +146,12 @@ def practice_turn(settings, *, tier, intended_meaning, attempt, previous_attempt
     }
 
 
-def deterministic_solved(case):
+def deterministic_solved(case, explain_lang="ms"):
     """Reply for a reference match. Fixed text and NO model call: a hint prompt on a correct
     sentence makes a small model invent errors. Same keys as practice_turn()."""
     return {
         "verdict": {"attempt_is_correct": True, "judged_by": "reference", "error_focus": "none"},
-        "message": prompts.CONFIRM_REFERENCE_MS,
+        "message": prompts.CONFIRM_REFERENCE_EN if explain_lang == "en" else prompts.CONFIRM_REFERENCE_MS,
         "corrected_ja": None,
         "translation_ms": case["intended_meaning_ms"],
         "generated_by": "deterministic",
@@ -195,6 +195,7 @@ def guarded_turn(settings, case, **turn_args):
     reply["generate_ms"] += first_ms  # the learner waited for both calls
 
     if judge.find_leak(reply["message"], patterns) is not None:
-        reply["message"] = prompts.NEUTRAL_HINT_MS
+        english = turn_args.get("explain_lang") == "en"
+        reply["message"] = prompts.NEUTRAL_HINT_EN if english else prompts.NEUTRAL_HINT_MS
         guard["replaced"] = True
     return reply

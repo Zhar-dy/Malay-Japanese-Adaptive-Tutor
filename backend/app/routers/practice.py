@@ -3,7 +3,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from backend.app import rag_adapter
 from backend.app.schemas import PracticeResponse, PracticeStartRequest, PracticeTurnRequest
-from backend.app.services import cases, judge, level, rewrite, romaji, scaffold, store, tutor
+from backend.app.services import cases, judge, language, level, rewrite, romaji, scaffold, store, tutor
 from backend.app.services.retrieval import ollama_errors, retrieve
 
 router = APIRouter(prefix="/api/practice")
@@ -46,7 +46,8 @@ def get_reply(settings, case, state, event, attempt, **turn_args):
     at the next tier (with the leak guard)."""
     if event == "attempt" and case is not None and judge.matches_reference(
             attempt, case["accepted_answers_ja"]):
-        return dict(tutor.deterministic_solved(case), guard=dict(NO_GUARD))
+        return dict(tutor.deterministic_solved(case, turn_args.get("explain_lang", "ms")),
+                    guard=dict(NO_GUARD))
 
     # Known wrong: a case's own learner sentence, or "help" (the last attempt was already
     # judged wrong). The model is told so and may not overrule it.
@@ -177,6 +178,8 @@ def start(body: PracticeStartRequest, request: Request):
     if body.session_id is not None and not store.session_exists(db_path, body.session_id):
         raise HTTPException(404, f"Unknown session_id: {body.session_id}")
     meaning, attempt = practice_inputs(body, case)
+    # Hints follow the language the learner wrote the meaning in (unless they chose one).
+    explain_lang = language.resolve(body.explain_lang, meaning)
 
     # Retrieve ONCE. These sources stay pinned for every tier of this item.
     query = meaning + "\n" + attempt
@@ -188,18 +191,18 @@ def start(body: PracticeStartRequest, request: Request):
             request, meaning, attempt, levels, hits, body.top_k)
     sources = [rag_adapter.format_hit(n, hit) for n, hit in enumerate(hits, start=1)]
     retrieval = {"query": query, "grammar_points": points, "level_filter": levels,
-                 "level_mode": body.level_mode, "top_k": body.top_k}
+                 "level_mode": body.level_mode, "top_k": body.top_k, "explain_lang": explain_lang}
 
     # Save the session and the item before generating, so a failed turn can be logged.
     session_id = body.session_id or store.create_session(
         db_path, mode="evaluation" if case else "practice",
-        learner_level=body.learner_level, explain_lang=body.explain_lang)
+        learner_level=body.learner_level, explain_lang=explain_lang)
     item_id = store.create_item(db_path, session_id=session_id, case_id=body.case_id,
                                 intended_meaning=meaning, sources=sources, retrieval=retrieval)
 
     return play_turn(request, item=store.get_item(db_path, item_id), case=case, event="attempt",
                      attempt=attempt, meaning=meaning, previous_attempts=[], previous_hint="",
-                     explain_lang=body.explain_lang, seed=body.seed, timing=timing)
+                     explain_lang=explain_lang, seed=body.seed, timing=timing)
 
 
 @router.post("/{item_id}/turn", response_model=PracticeResponse)
@@ -229,7 +232,9 @@ def turn(item_id: str, body: PracticeTurnRequest, request: Request):
     return play_turn(request, item=item, case=case, event=body.event, attempt=attempt,
                      meaning=item["intended_meaning"], previous_attempts=previous,
                      previous_hint=hints[-1] if hints else "",
-                     explain_lang=item["session"]["explain_lang"],
+                     # Per item (a session can mix languages); older items: the session's.
+                     explain_lang=(item["retrieval"] or {}).get("explain_lang")
+                     or item["session"]["explain_lang"],
                      seed=seeds[0] if seeds else None, timing={})
 
 

@@ -36,7 +36,7 @@ class AskRequest(BaseModel):
     level_mode: Literal["exact", "at_or_below"] = "exact"
     top_k: int = Field(default=3, ge=1, le=3)
     think: bool = False
-    explain_lang: Literal["ms", "en"] = "ms"
+    explain_lang: Literal["auto", "ms", "en"] = "auto"  # auto: follow the learner's input
 
 
 class AskResponse(BaseModel):
@@ -50,6 +50,7 @@ class AskResponse(BaseModel):
     eval_count: Optional[int]
     prompt_eval_count: Optional[int] = None
     item_id: Optional[str] = None
+    explain_lang: Optional[str] = None  # the language actually used ("ms" or "en")
 
 
 # ---- Practice (scaffolding) endpoints ----
@@ -62,7 +63,7 @@ class PracticeStartRequest(BaseModel):
     level_mode: Literal["exact", "at_or_below"] = "at_or_below"
     top_k: int = Field(default=3, ge=1, le=3)
     case_id: Optional[str] = None          # "case-01"... fills the two texts above if missing
-    explain_lang: Literal["ms", "en"] = "ms"
+    explain_lang: Literal["auto", "ms", "en"] = "auto"  # auto: follow the learner's input
     seed: Optional[int] = None
 
     @model_validator(mode="after")

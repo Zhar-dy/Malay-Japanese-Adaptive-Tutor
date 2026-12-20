@@ -324,6 +324,44 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(snapshot["previous_hint"], HINT["message"])
         self.assertEqual(snapshot["likely_grammar_points"], ["語順 (verb at the end)"])  # from start
 
+    # ---------- explanation language follows the learner's input ----------
+
+    def tier_system_prompt(self):
+        return self.chat_calls()[-1]["messages"][0]["content"]
+
+    def test_english_meaning_gets_english_hints(self):
+        data = self.start(intended_meaning="I eat rice.", attempt_ja="私は食べますご飯を。").json()
+        self.assertEqual(data["retrieval"]["explain_lang"], "en")
+        self.assertIn(prompts.ENGLISH_LINE, self.tier_system_prompt())
+
+    def test_malay_meaning_gets_malay_hints(self):
+        data = self.start(intended_meaning="Saya makan nasi.", attempt_ja="私は食べますご飯を。").json()
+        self.assertEqual(data["retrieval"]["explain_lang"], "ms")
+        self.assertNotIn(prompts.ENGLISH_LINE, self.tier_system_prompt())
+
+    def test_chosen_language_overrides_the_meaning(self):
+        data = self.start(intended_meaning="I eat rice.", attempt_ja="私は食べますご飯を。",
+                          explain_lang="ms").json()
+        self.assertEqual(data["retrieval"]["explain_lang"], "ms")
+        self.assertNotIn(prompts.ENGLISH_LINE, self.tier_system_prompt())
+
+    def test_each_item_keeps_its_own_language_in_one_session(self):
+        first = self.start(intended_meaning="Saya makan nasi.", attempt_ja="私は食べますご飯を。").json()
+        second = self.start(session_id=first["session_id"], intended_meaning="I go to school.",
+                            attempt_ja="私は学校を行きます。").json()
+        self.turn(second["item_id"], event="help")
+        self.assertIn(prompts.ENGLISH_LINE, self.tier_system_prompt())   # Tier 2 still English
+        self.turn(first["item_id"], event="help")
+        self.assertNotIn(prompts.ENGLISH_LINE, self.tier_system_prompt())  # Tier 2 still Malay
+
+    def test_ask_follows_the_question_language(self):
+        english = self.client.post("/api/ask", json={"question": "What is the particle wa?"}).json()
+        self.assertEqual(english["explain_lang"], "en")
+        self.assertIn(prompts.ENGLISH_LINE, self.chat_calls()[-1]["messages"][0]["content"])
+        malay = self.client.post("/api/ask", json={"question": "Apakah partikel wa?"}).json()
+        self.assertEqual(malay["explain_lang"], "ms")
+        self.assertNotIn(prompts.ENGLISH_LINE, self.chat_calls()[-1]["messages"][0]["content"])
+
     def test_case_attempt_with_accepted_answer_is_solved_at_current_tier(self):
         item_id = self.start(case_id="case-01").json()["item_id"]
         calls_before = len(self.chat_calls())

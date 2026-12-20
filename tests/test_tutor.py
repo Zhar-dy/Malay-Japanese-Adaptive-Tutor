@@ -116,6 +116,10 @@ class PracticeTurnTest(unittest.TestCase):
         self.assertEqual(verdict["judged_by"], "case")
         self.assertTrue(verdict["llm_said_correct"])   # what the model said is kept
 
+    def test_deterministic_solved_in_english(self):
+        self.assertEqual(tutor.deterministic_solved(CASE, "en")["message"], prompts.CONFIRM_REFERENCE_EN)
+        self.assertEqual(tutor.deterministic_solved(CASE)["message"], prompts.CONFIRM_REFERENCE_MS)
+
     def test_deterministic_solved_makes_no_model_call(self):
         result = tutor.deterministic_solved(CASE)
         self.assertEqual(self.calls, [])
@@ -156,10 +160,11 @@ class GuardedTurnTest(unittest.TestCase):
         return {"model": SETTINGS.llm_model, "message": {"content": content},
                 "done_reason": "stop", "eval_count": 30, "prompt_eval_count": 900}
 
-    def guarded(self, case=CASE_01, tier=1):
+    def guarded(self, case=CASE_01, tier=1, **extra):
         return tutor.guarded_turn(
             SETTINGS, case, tier=tier, intended_meaning="Saya makan nasi.",
-            attempt="私は食べますご飯を。", previous_attempts=[], previous_hint="", sources=SOURCES)
+            attempt="私は食べますご飯を。", previous_attempts=[], previous_hint="", sources=SOURCES,
+            **extra)
 
     def chat_count(self):
         return sum(1 for endpoint, _ in self.calls if endpoint == "chat")
@@ -186,6 +191,11 @@ class GuardedTurnTest(unittest.TestCase):
         self.assertTrue(reply["guard"]["replaced"])
         self.assertEqual(reply["message"], prompts.NEUTRAL_HINT_MS)
         self.assertEqual(self.chat_count(), 2)
+
+    def test_two_leaks_in_english_use_the_english_neutral_hint(self):
+        self.replies = [LEAK, LEAK]
+        reply = self.guarded(explain_lang="en")
+        self.assertEqual(reply["message"], prompts.NEUTRAL_HINT_EN)
 
     def test_item_without_case_is_not_checked(self):
         self.replies = [LEAK]

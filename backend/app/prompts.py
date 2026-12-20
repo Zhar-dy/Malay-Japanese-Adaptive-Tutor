@@ -3,13 +3,43 @@ import json
 
 from backend.app import rag_adapter
 
-ENGLISH_LINE = "Pengecualian: tulis penerangan dalam Bahasa Inggeris (English), bukan Bahasa Melayu.\n"
+# English explanations: the "answer in Malay" line is swapped, and one English line is added
+# at the end. A Malay line at the end alone was not enough: qwen3.5:4b still answered in Malay.
+MALAY_ANSWER_LINE = "Jawab dengan ringkas dalam Bahasa Melayu Malaysia."
+ENGLISH_ANSWER_LINE = "Jawab dengan ringkas dalam Bahasa Inggeris (English)."
+ENGLISH_LINE = ("IMPORTANT: the learner wrote in English. Write every explanation in English, "
+                "not Malay. Keep Japanese words and the [S1] markers unchanged.\n")
+# Tier 3 in English: the explanation is English, but the translation stays Malay.
+TRANSLATION_MS_LINE = "translation_ms is still the Malay translation (Bahasa Melayu).\n"
+
+
+# Tier 1's example hints are copied almost word for word by the model, so in English mode
+# they are given in English too (with only the line swap, Tier 1 hints stayed Malay).
+TIER1_EXAMPLES_MS = ('Contoh yang DILARANG: "Letakkan X selepas Y." atau "Tukar X kepada Y."\n'
+                     'Contoh yang dibenarkan: "Lihat semula bahagian selepas Y. Apakah fungsinya '
+                     'dalam ayat ini?"')
+TIER1_EXAMPLES_EN = ('Contoh yang DILARANG: "Put X after Y." atau "Change X to Y."\n'
+                     'Contoh yang dibenarkan: "Look again at the part after Y. What is its role '
+                     'in this sentence?"')
+
+
+# Tier 2 compares with the learner's own language: with "Bahasa Melayu" here, an English
+# learner's Tier 2 hint came back in Malay.
+COMPARE_MS = "bandingkan dengan struktur Bahasa Melayu"
+COMPARE_EN = "bandingkan dengan struktur Bahasa Inggeris (English)"
+
+
+def in_english(system):
+    """A Malay system prompt turned into an English-answer one."""
+    system = system.replace(MALAY_ANSWER_LINE, ENGLISH_ANSWER_LINE)
+    system = system.replace(TIER1_EXAMPLES_MS, TIER1_EXAMPLES_EN)
+    return system.replace(COMPARE_MS, COMPARE_EN) + ENGLISH_LINE
 
 
 def system_prompt(explain_lang="ms"):
-    """The CLI's SYSTEM_PROMPT unchanged, plus one line when English is chosen."""
+    """The CLI's SYSTEM_PROMPT; for English, the answer-language line swapped and one line added."""
     if explain_lang == "en":
-        return rag_adapter.SYSTEM_PROMPT + ENGLISH_LINE
+        return in_english(rag_adapter.SYSTEM_PROMPT)
     return rag_adapter.SYSTEM_PROMPT
 
 def build_reference_data(sources):
@@ -118,6 +148,9 @@ CASE_NOTE_LINE = "case_note ialah nota guru tentang kesilapan ini; gunakannya da
 CONFIRM_REFERENCE_MS = "Betul! Ayat anda sepadan dengan jawapan rujukan."
 NEUTRAL_HINT_MS = ("Semak semula ayat anda bahagian demi bahagian: susunan kata, partikel dan "
                    "bentuk kata kerja. Kemudian cuba sekali lagi.")
+CONFIRM_REFERENCE_EN = "Correct! Your sentence matches the reference answer."
+NEUTRAL_HINT_EN = ("Check your sentence again part by part: word order, particles and verb form. "
+                   "Then try once more.")
 
 
 def tier_schema(tier, known_wrong=False):
@@ -165,7 +198,9 @@ def practice_messages(tier, intended_meaning, attempt, previous_attempts, previo
     if strict:
         system += STRICT_LINE + "\n"
     if explain_lang == "en":
-        system += ENGLISH_LINE
+        system = in_english(system)
+        if tier >= 3:
+            system += TRANSLATION_MS_LINE
     snapshot = {
         "tier": tier,
         "intended_meaning": intended_meaning,
@@ -181,6 +216,9 @@ def practice_messages(tier, intended_meaning, attempt, previous_attempts, previo
         snapshot["error_category"] = case_focus["error_category"]
         if case_note:
             snapshot["case_note"] = case_note
+    if explain_lang == "en":
+        # Last in the data, right before the reply: the system line alone did not hold at Tier 2.
+        snapshot["reply_language"] = "English"
     user = json.dumps(snapshot, ensure_ascii=False)
     return [
         {"role": "system", "content": system},

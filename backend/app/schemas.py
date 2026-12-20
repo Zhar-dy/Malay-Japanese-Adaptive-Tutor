@@ -129,6 +129,11 @@ class PracticeResponse(BaseModel):
     timing_ms: dict[str, Optional[int]]
     eval_count: Optional[int] = None
     prompt_eval_count: Optional[int] = None
+    progress: Optional[dict] = None             # free practice only (adapt.progress)
+
+
+class LevelChangeRequest(BaseModel):
+    learner_level: Level                        # the level the learner accepted
 
 
 # ---- Romaji for Japanese text shown in the UI ----

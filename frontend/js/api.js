@@ -59,6 +59,8 @@ export const practiceItem = (itemId) => request(`/api/practice/${encodeURICompon
 export const practiceStart = (body) => post("/api/practice/start", body);
 export const practiceTurn = (itemId, body) =>
   post(`/api/practice/${encodeURIComponent(itemId)}/turn`, body);
+export const practiceLevel = (sessionId, level) =>
+  post(`/api/practice/session/${encodeURIComponent(sessionId)}/level`, { learner_level: level });
 export const annotate = (texts) => post("/api/annotate", { texts });
 export const ttsSpeakers = () => request("/api/tts/speakers");
 

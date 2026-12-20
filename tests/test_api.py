@@ -455,6 +455,82 @@ class ApiTest(unittest.TestCase):
         self.assertEqual([t["event"] for t in data["turns"]], ["attempt", "help", "help"])
         self.assertEqual([t["tier"] for t in data["turns"]], [1, 2, 3])
 
+    # ---------- across sentences: fading and the level suggestion (adapt.py) ----------
+
+    def solve(self, session_id=None):
+        """One free-practice sentence the model calls correct at once (a good result)."""
+        self.practice_reply = dict(HINT, attempt_is_correct=True, error_focus="none", message="Betul!")
+        data = self.start(session_id=session_id, intended_meaning="Saya makan nasi.",
+                          attempt_ja="私はご飯を食べます。").json()
+        self.practice_reply = dict(HINT)
+        return data
+
+    def reveal(self, session_id):
+        """One free-practice sentence that ends with the full correction."""
+        item_id = self.start(session_id=session_id, intended_meaning="Saya makan nasi.",
+                             attempt_ja="私は食べますご飯を。").json()["item_id"]
+        self.turn(item_id, event="help")
+        return self.turn(item_id, event="help").json()
+
+    def test_two_good_sentences_suggest_n4_and_shorten_the_next_first_hint(self):
+        first = self.solve()
+        self.assertEqual(first["progress"]["good_streak"], 1)
+        self.assertIsNone(first["progress"]["suggestion"])
+        session_id = first["session_id"]
+        second = self.solve(session_id)
+        self.assertEqual(second["progress"]["suggestion"], {"direction": "up", "level": "N4", "streak": 2})
+        self.assertTrue(second["progress"]["fade"])
+
+        third = self.start(session_id=session_id, intended_meaning="Saya makan nasi.",
+                           attempt_ja="私は食べますご飯を。").json()
+        self.assertTrue(third["retrieval"]["brief_hint"])
+        system = self.chat_calls()[-1]["messages"][0]["content"]
+        self.assertIn(prompts.TIER1_BRIEF_INSTRUCTION, system)
+        self.assertEqual(third["retrieval"]["learner_level"], "N5")   # nothing changed on its own
+        self.assertEqual(third["retrieval"]["level_filter"], ["N5"])
+
+    def test_first_sentences_get_the_normal_first_hint(self):
+        data = self.start(intended_meaning="Saya makan nasi.", attempt_ja="私は食べますご飯を。").json()
+        self.assertFalse(data["retrieval"]["brief_hint"])
+        self.assertIn(prompts.TIER_INSTRUCTIONS[1], self.chat_calls()[-1]["messages"][0]["content"])
+
+    def test_accepting_n4_changes_the_session_level_and_restarts_the_count(self):
+        session_id = self.solve()["session_id"]
+        self.solve(session_id)
+        response = self.client.post(f"/api/practice/session/{session_id}/level",
+                                    json={"learner_level": "N4"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual((response.json()["learner_level"], response.json()["finished"]), ("N4", 0))
+
+        # The page may still send N5: the session's accepted level wins.
+        data = self.start(session_id=session_id, learner_level="N5",
+                          intended_meaning="Saya makan nasi.", attempt_ja="私は食べますご飯を。").json()
+        self.assertEqual(data["retrieval"]["learner_level"], "N4")
+        self.assertEqual(data["retrieval"]["level_filter"], ["N5", "N4"])
+        self.assertFalse(data["retrieval"]["brief_hint"])             # fresh count at N4
+
+    def test_two_full_corrections_at_n4_suggest_going_back_to_n5(self):
+        session_id = self.solve()["session_id"]
+        self.client.post(f"/api/practice/session/{session_id}/level", json={"learner_level": "N4"})
+        self.assertIsNone(self.reveal(session_id)["progress"]["suggestion"])
+        last = self.reveal(session_id)
+        self.assertEqual(last["progress"]["suggestion"], {"direction": "down", "level": "N5", "streak": 2})
+
+    def test_evaluation_cases_never_adapt(self):
+        data = self.start(case_id="case-01").json()
+        self.assertIsNone(data["progress"])
+        self.assertFalse(data["retrieval"]["brief_hint"])
+        response = self.client.post(f"/api/practice/session/{data['session_id']}/level",
+                                    json={"learner_level": "N4"})
+        self.assertEqual(response.status_code, 409)
+
+    def test_level_change_needs_a_known_session_and_a_real_level(self):
+        self.assertEqual(self.client.post("/api/practice/session/nope/level",
+                                          json={"learner_level": "N4"}).status_code, 404)
+        session_id = self.solve()["session_id"]
+        self.assertEqual(self.client.post(f"/api/practice/session/{session_id}/level",
+                                          json={"learner_level": "N6"}).status_code, 422)
+
     # ---------- /api/level and level_estimate (Phase 3A) ----------
 
     def fake_level(self, probs=(0.1, 0.6, 0.2, 0.07, 0.03)):

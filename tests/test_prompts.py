@@ -120,6 +120,21 @@ class PracticeMessagesTest(unittest.TestCase):
         self.assertIn(prompts.TIER1_EXAMPLES_EN, english)
         self.assertIn(prompts.TIER1_EXAMPLES_MS, build(tier=1)[0]["content"])
 
+    def test_brief_shortens_only_the_tier_1_hint(self):
+        brief = build(tier=1, brief=True)[0]["content"]
+        self.assertIn(prompts.TIER1_BRIEF_INSTRUCTION, brief)
+        self.assertNotIn(prompts.TIER_INSTRUCTIONS[1], brief)
+        self.assertIn(prompts.TIER_INSTRUCTIONS[1], build(tier=1)[0]["content"])
+        for tier in (2, 3):
+            with self.subTest(tier=tier):
+                self.assertEqual(build(tier=tier, brief=True), build(tier=tier))
+
+    def test_english_brief_hint_gets_english_examples(self):
+        self.assertIn(prompts.TIER1_BRIEF_EXAMPLES_MS, prompts.TIER1_BRIEF_INSTRUCTION)
+        english = build(tier=1, brief=True, explain_lang="en")[0]["content"]
+        self.assertNotIn(prompts.TIER1_BRIEF_EXAMPLES_MS, english)
+        self.assertIn(prompts.TIER1_BRIEF_EXAMPLES_EN, english)
+
     def test_english_tier_2_compares_with_english(self):
         self.assertIn(prompts.COMPARE_MS, prompts.TIER_INSTRUCTIONS[2])  # still matches
         english = build(tier=2, explain_lang="en")[0]["content"]

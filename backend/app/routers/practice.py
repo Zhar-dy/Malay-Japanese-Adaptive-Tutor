@@ -2,9 +2,10 @@
 from fastapi import APIRouter, HTTPException, Request
 
 from backend.app import rag_adapter
-from backend.app.schemas import PracticeResponse, PracticeStartRequest, PracticeTurnRequest
-from backend.app.services import (cases, judge, language, level, precheck, rewrite, romaji, scaffold,
-                                  store, tutor)
+from backend.app.schemas import (LevelChangeRequest, PracticeResponse, PracticeStartRequest,
+                                 PracticeTurnRequest)
+from backend.app.services import (adapt, cases, judge, language, level, precheck, rewrite, romaji,
+                                  scaffold, store, tutor)
 from backend.app.services.retrieval import ollama_errors, retrieve
 
 router = APIRouter(prefix="/api/practice")
@@ -103,6 +104,15 @@ def level_estimates(estimator, attempt, state, sentence, learner_level):
     return {"learner_input": learner, "tutor_output": tutor}, warnings
 
 
+def session_progress(db_path, session):
+    """Fading + level suggestion across sentences (adapt.py). Free practice sessions only:
+    evaluation runs every case the same way."""
+    if not session or session["mode"] != "practice":
+        return None
+    return adapt.progress(store.session_items(db_path, session["id"]),
+                          session["learner_level"] or "N5")
+
+
 def play_turn(request, *, item, case, event, attempt, meaning, previous_attempts,
               previous_hint, explain_lang, seed, timing):
     """Shared by /start and /turn: reply → move the tier → save → response.
@@ -130,7 +140,9 @@ def play_turn(request, *, item, case, event, attempt, meaning, previous_attempts
                           # Case items: the validated error type and note, so the hint aims right.
                           case_focus={"error_category": case["error_category"],
                                       "note": case.get("context_note")} if case else None,
-                          explain_lang=explain_lang, seed=seed)
+                          explain_lang=explain_lang, seed=seed,
+                          # Fading: decided when the item started (only Tier 1 uses it).
+                          brief=bool(item["retrieval"].get("brief_hint")))
     except HTTPException as exc:
         store.add_turn(db_path, item["id"], event=event, learner_text=learner_text,
                        tier=state.tier, response={"error": exc.detail}, seed=seed)
@@ -156,6 +168,7 @@ def play_turn(request, *, item, case, event, attempt, meaning, previous_attempts
         eval_count=reply["eval_count"], timing=timing)
     store.update_item(db_path, item["id"], status=state.status, tier=state.tier,
                       solved_at_tier=state.solved_at_tier)
+    progress = session_progress(db_path, store.get_session(db_path, item["session_id"]))
 
     return {
         "session_id": item["session_id"],
@@ -180,6 +193,7 @@ def play_turn(request, *, item, case, event, attempt, meaning, previous_attempts
         "timing_ms": timing,
         "eval_count": reply["eval_count"],
         "prompt_eval_count": reply["prompt_eval_count"],
+        "progress": progress,
     }
 
 
@@ -192,15 +206,22 @@ def start(body: PracticeStartRequest, request: Request):
         case = cases.get_case(request.app.state.cases, body.case_id)
         if case is None:
             raise HTTPException(404, f"Unknown case_id: {body.case_id}")
-    if body.session_id is not None and not store.session_exists(db_path, body.session_id):
+    session = store.get_session(db_path, body.session_id) if body.session_id else None
+    if body.session_id is not None and session is None:
         raise HTTPException(404, f"Unknown session_id: {body.session_id}")
     meaning, attempt = practice_inputs(body, case)
+    # An existing session keeps its own level (it changes only when the learner accepts a
+    # suggestion); a new session starts at the requested one.
+    learner_level = (session or {}).get("learner_level") or body.learner_level
+    # Fading: after 2 good sentences in a row, this sentence's first hint is shorter.
+    progress = session_progress(db_path, session) if case is None else None
+    brief_hint = bool(progress and progress["fade"])
     # Hints follow the language the learner wrote the meaning in (unless they chose one).
     explain_lang = language.resolve(body.explain_lang, meaning)
 
     # Retrieve ONCE. These sources stay pinned for every tier of this item.
     query = meaning + "\n" + attempt
-    levels, hits, timing = retrieve(request, query, body.learner_level, body.level_mode, body.top_k)
+    levels, hits, timing = retrieve(request, query, learner_level, body.level_mode, body.top_k)
     points = []
     if not (case is not None and judge.matches_reference(attempt, case["accepted_answers_ja"])):
         # A correct answer needs no grammar point (and no model call).
@@ -208,12 +229,13 @@ def start(body: PracticeStartRequest, request: Request):
             request, meaning, attempt, levels, hits, body.top_k)
     sources = [rag_adapter.format_hit(n, hit) for n, hit in enumerate(hits, start=1)]
     retrieval = {"query": query, "grammar_points": points, "level_filter": levels,
-                 "level_mode": body.level_mode, "top_k": body.top_k, "explain_lang": explain_lang}
+                 "level_mode": body.level_mode, "top_k": body.top_k, "explain_lang": explain_lang,
+                 "learner_level": learner_level, "brief_hint": brief_hint}
 
     # Save the session and the item before generating, so a failed turn can be logged.
     session_id = body.session_id or store.create_session(
         db_path, mode="evaluation" if case else "practice",
-        learner_level=body.learner_level, explain_lang=explain_lang)
+        learner_level=learner_level, explain_lang=explain_lang)
     item_id = store.create_item(db_path, session_id=session_id, case_id=body.case_id,
                                 intended_meaning=meaning, sources=sources, retrieval=retrieval)
 
@@ -253,6 +275,20 @@ def turn(item_id: str, body: PracticeTurnRequest, request: Request):
                      explain_lang=(item["retrieval"] or {}).get("explain_lang")
                      or item["session"]["explain_lang"],
                      seed=seeds[0] if seeds else None, timing={})
+
+
+@router.post("/session/{session_id}/level")
+def change_level(session_id: str, body: LevelChangeRequest, request: Request):
+    """The learner accepted a level suggestion. Later sentences search grammar up to this level,
+    and the count for fading and suggestions starts again."""
+    db_path = request.app.state.settings.app_db_path
+    session = store.get_session(db_path, session_id)
+    if session is None:
+        raise HTTPException(404, f"Unknown session_id: {session_id}")
+    if session["mode"] != "practice":
+        raise HTTPException(409, "Only practice sessions change level.")
+    store.set_session_level(db_path, session_id, body.learner_level)
+    return session_progress(db_path, store.get_session(db_path, session_id))
 
 
 @router.get("/{item_id}")

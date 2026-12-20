@@ -57,15 +57,51 @@ async function ask() {
 
 // One item = one sentence the learner is working on. The backend owns the tier;
 // the page only keeps the ids it needs for the next turn.
-const practice = { sessionId: null, itemId: null, status: "new", busy: false };
-// The prototype targets N5 learners: grammar sources are N5 only.
-const LEARNER_LEVEL = "N5";
+// level: grammar sources up to this level. Starts at N5 (the prototype targets N5 learners) and
+// changes only when the learner accepts a suggestion.
+const practice = { sessionId: null, itemId: null, status: "new", busy: false, level: "N5" };
 // Hiragana, katakana or kanji (same range as the backend's precheck.has_japanese).
 const JAPANESE = /[\u3041-\u3096\u30a1-\u30fa\u30fc\uff66-\uff9d\u3400-\u4dbf\u4e00-\u9fff々]/;
 
 function addToThread(node) {
   $("thread").append(node);
   node.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+function showLevel(level) {
+  practice.level = level;
+  $("practice-level").textContent = T.practice.level(level);
+}
+
+// Shown when a sentence ends with 2 good (or 2 revealed) results in a row. Nothing changes
+// unless the learner accepts.
+function suggestionCard(suggestion) {
+  const P = T.practice;
+  const current = practice.level;
+  const card = el("li", "bubble suggestion");
+  const text = el("div", "text", suggestion.direction === "up"
+    ? P.suggestUp(suggestion.streak, suggestion.level)
+    : P.suggestDown(suggestion.streak, suggestion.level));
+  const yes = el("button", "primary", P.acceptLevel(suggestion.level));
+  const no = el("button", null, P.keepLevel(current));
+  const buttons = el("div", "row");
+  buttons.append(yes, no);
+  card.append(text, buttons);
+
+  const done = (message) => card.replaceChildren(el("div", "text", message));
+  yes.addEventListener("click", async () => {
+    yes.disabled = no.disabled = true;
+    try {
+      const progress = await api.practiceLevel(practice.sessionId, suggestion.level);
+      showLevel(progress.learner_level);
+      done(P.levelChanged(progress.learner_level));
+    } catch (err) {
+      yes.disabled = no.disabled = false;
+      showError($("practice-status"), err);
+    }
+  });
+  no.addEventListener("click", () => done(P.levelKept(current)));
+  return card;
 }
 
 // Which controls can be used depends on the item status and on a request in flight.
@@ -85,7 +121,7 @@ async function startItem(meaning, attempt) {
     session_id: practice.sessionId,
     intended_meaning: meaning,
     attempt_ja: attempt,
-    learner_level: LEARNER_LEVEL,
+    learner_level: practice.level,
     explain_lang: $("explain-lang").value,
   };
   try {
@@ -122,7 +158,11 @@ async function practiceRequest(event) {
     practice.sessionId = data.session_id;
     practice.itemId = data.item_id;
     practice.status = data.status;
-    addToThread(tutorBubble(data));
+    const brief = data.tier === 1 && data.retrieval?.brief_hint;
+    addToThread(tutorBubble(data, brief ? P.briefHint : undefined));
+    if (data.progress) showLevel(data.progress.learner_level);
+    const ended = data.status === "solved" || data.status === "revealed";
+    if (ended && data.progress?.suggestion) addToThread(suggestionCard(data.progress.suggestion));
     if (event === "attempt") $("attempt").value = "";
     status.textContent = T.doneIn(timer.seconds());
     if (data.status === "solved") status.textContent += ` · ${P.solvedEnd}`;

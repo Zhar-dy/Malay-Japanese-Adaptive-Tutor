@@ -99,11 +99,32 @@ def create_session(db_path, *, mode, learner_level, explain_lang):
     return session_id
 
 
-def session_exists(db_path, session_id):
-    """True if a session with this id was saved before."""
+def get_session(db_path, session_id):
+    """The session row as a dict, or None."""
     with closing(sqlite3.connect(db_path)) as db:
-        row = db.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone()
-    return row is not None
+        db.row_factory = sqlite3.Row
+        row = db.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    return decode(row) if row else None
+
+
+def set_session_level(db_path, session_id, learner_level):
+    """The learner accepted a level suggestion: later sentences use this level."""
+    with closing(sqlite3.connect(db_path)) as db:
+        with db:
+            db.execute("UPDATE sessions SET learner_level = ? WHERE id = ?",
+                       (learner_level, session_id))
+
+
+def session_items(db_path, session_id):
+    """The session's items, oldest first: status, solved_at_tier and the level they were done at
+    (items saved before levels were stored count as N5)."""
+    with closing(sqlite3.connect(db_path)) as db:
+        rows = db.execute(
+            "SELECT status, solved_at_tier, retrieval_json FROM items WHERE session_id = ? "
+            "ORDER BY rowid", (session_id,)).fetchall()
+    return [{"status": status, "solved_at_tier": solved_at_tier,
+             "level": (from_json(retrieval) or {}).get("learner_level") or "N5"}
+            for status, solved_at_tier, retrieval in rows]
 
 
 def create_item(db_path, *, session_id, case_id, intended_meaning, sources, retrieval):

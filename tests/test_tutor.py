@@ -62,6 +62,28 @@ class PracticeTurnTest(unittest.TestCase):
         self.assertEqual(result["message"], "Bandingkan dengan contoh [S1] dan [S1]. Lihat S9.")
         self.assertNotIn("No [S1]-style source markers. Review the answer's grounding.", result["warnings"])
 
+    def test_brief_tier_1_hint_keeps_only_its_first_sentence(self):
+        long = "Semak semula bahagian selepas kata nama '学校'. Kata kerja mesti di hujung ayat."
+        self.reply = json.dumps(dict(HINT, message=long), ensure_ascii=False)
+        brief = self.turn(tier=1, brief=True)
+        self.assertEqual(brief["message"], "Semak semula bahagian selepas kata nama '学校'.")
+        self.assertIn("Kata kerja mesti", brief["raw_output"])        # the full reply is kept
+        self.assertEqual(self.turn(tier=1)["message"], long)            # normal Tier 1: unchanged
+        self.assertEqual(self.turn(tier=2, brief=True)["message"], long)  # only Tier 1 fades
+
+    def test_brief_hint_does_not_cut_a_correct_verdict(self):
+        text = "Betul. Ayat anda sudah tepat."
+        self.reply = json.dumps(dict(HINT, attempt_is_correct=True, error_focus="none", message=text),
+                                ensure_ascii=False)
+        self.assertEqual(self.turn(tier=1, brief=True)["message"], text)
+
+    def test_first_sentence(self):
+        for text, expected in [("Satu. Dua.", "Satu."), ("Tiada titik", "Tiada titik"),
+                               ("Mengapa? Sebab.", "Mengapa?"), ("[S1] ok.", "[S1] ok."),
+                               ("Lihat 3.5 kali. Dua.", "Lihat 3.5 kali.")]:
+            with self.subTest(text=text):
+                self.assertEqual(tutor.first_sentence(text), expected)
+
     def test_bracket_markers_leaves_other_text(self):
         self.assertEqual(tutor.bracket_markers("[S1] MS2 S1x S2", 3), "[S1] MS2 S1x [S2]")
 

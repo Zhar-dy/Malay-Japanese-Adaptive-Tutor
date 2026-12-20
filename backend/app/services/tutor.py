@@ -79,15 +79,22 @@ def bracket_markers(message, source_count):
     return BARE_MARKER.sub(fix, message)
 
 
+def first_sentence(text):
+    """Text up to the first . ? or ! that ends a sentence (followed by a space or the end)."""
+    text = text.strip()
+    match = re.search(r"[.?!](?=\s|$)", text)
+    return text[:match.end()] if match else text
+
+
 def practice_turn(settings, *, tier, intended_meaning, attempt, previous_attempts,
                   previous_hint, sources, explain_lang="ms", seed=None, strict=False,
                   known_wrong=False, grammar_points=None, reference_ja=None, case_focus=None,
-                  wa_spot=None):
+                  wa_spot=None, brief=False):
     """Ask the model for ONE reply at this tier. A bad reply is reported, never raised."""
     messages = prompts.practice_messages(tier, intended_meaning, attempt, previous_attempts,
                                          previous_hint, sources, explain_lang, strict,
                                          known_wrong, grammar_points, reference_ja, case_focus,
-                                         wa_spot)
+                                         wa_spot, brief)
     options = dict(ASK_OPTIONS, num_predict=NUM_PREDICT[tier])
     if seed is not None:
         options["seed"] = seed  # only when given: same seed + same input = same reply
@@ -120,6 +127,11 @@ def practice_turn(settings, *, tier, intended_meaning, attempt, previous_attempt
         verdict = {"attempt_is_correct": data["attempt_is_correct"], "judged_by": "llm",
                    "error_focus": data["error_focus"]}
     data["message"] = bracket_markers(data["message"], len(sources))
+    if brief and tier == 1 and not verdict["attempt_is_correct"]:
+        # Fading: one sentence only. Told so, qwen3.5:4b still added a 2nd sentence in 2 of 4
+        # tries, and that sentence named the fix or was wrong; its 1st sentence was always fine.
+        # The full reply stays in raw_output.
+        data["message"] = first_sentence(data["message"])
     if tier >= 2:  # Tier 1 only points where to look, so it may have nothing to cite
         warnings += rag_adapter.citation_warnings(data["message"], len(sources))
 

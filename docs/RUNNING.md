@@ -104,6 +104,12 @@ are optional and grey when not installed or not running.
    result. Click a `S1` chip to read that grammar source in the side panel.
 4. Once the item is solved or fully corrected, the buttons lock; press **Ayat baharu** for the
    next sentence.
+   - After 2 sentences in a row solved with at most one hint, the next **Petunjuk 1** is one
+     short sentence (marked "petunjuk ringkas"), and a card asks whether to try the next level
+     (for example N4). After 2 full corrections in a row, it offers the level below. Press
+     **Ya, tukar ke …** to change the level (grammar sources then go up to that level) or
+     **Kekal …** to stay. The current level is shown as **Tahap** next to the language choice.
+     The lecturer evaluation page never does this.
 5. **Audio.** Press ▶ next to the corrected sentence to hear it (press ■ to stop). Japanese
    words inside a hint have a dotted underline: click one to hear it and see its romaji.
    Audio comes from VOICEVOX; if VOICEVOX is closed, the browser voice is used and labelled

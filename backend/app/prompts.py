@@ -28,11 +28,18 @@ TIER1_EXAMPLES_EN = ('Contoh yang DILARANG: "Put X after Y." atau "Change X to Y
 COMPARE_MS = "bandingkan dengan struktur Bahasa Melayu"
 COMPARE_EN = "bandingkan dengan struktur Bahasa Inggeris (English)"
 
+# Fading (adapt.py): after 2 good results the next Tier 1 hint is one short sentence, no question.
+TIER1_BRIEF_EXAMPLES_MS = ('Contoh yang DILARANG: "Letakkan X selepas Y." atau "Tukar X kepada Y."\n'
+                           'Contoh yang dibenarkan: "Semak semula bahagian selepas Y."')
+TIER1_BRIEF_EXAMPLES_EN = ('Contoh yang DILARANG: "Put X after Y." atau "Change X to Y."\n'
+                           'Contoh yang dibenarkan: "Check the part after Y again."')
+
 
 def in_english(system):
     """A Malay system prompt turned into an English-answer one."""
     system = system.replace(MALAY_ANSWER_LINE, ENGLISH_ANSWER_LINE)
     system = system.replace(TIER1_EXAMPLES_MS, TIER1_EXAMPLES_EN)
+    system = system.replace(TIER1_BRIEF_EXAMPLES_MS, TIER1_BRIEF_EXAMPLES_EN)
     return system.replace(COMPARE_MS, COMPARE_EN) + ENGLISH_LINE
 
 
@@ -118,6 +125,14 @@ Akhiri message dengan satu latihan susulan pendek yang menggunakan pola yang sam
 Medan JSON: attempt_is_correct, error_focus, corrected_ja, translation_ms, message.""",
 }
 
+# Tier 1 with support fading: less help, because the learner did well on the last sentences.
+TIER1_BRIEF_INSTRUCTION = f"""Petunjuk umum yang RINGKAS: pelajar menjawab ayat-ayat terakhir dengan baik, jadi
+beri bantuan yang lebih sedikit. Jangan beri ayat yang betul dan jangan tulis mana-mana versi ayat
+pelajar yang telah dibetulkan. Jangan sebut perkataan, partikel atau bentuk yang betul: tunjukkan
+DI MANA untuk disemak sahaja. SATU ayat pendek sahaja, tanpa soalan.
+{TIER1_BRIEF_EXAMPLES_MS}
+Medan JSON: attempt_is_correct, error_focus, message."""
+
 # Added to the system message when the leak guard asks for a second try (Step 13).
 STRICT_LINE = ("PENTING: jawapan anda sebelum ini mendedahkan jawapan. Jangan tulis ayat yang "
                "betul atau mana-mana bahagiannya. Beri petunjuk sahaja.")
@@ -191,7 +206,8 @@ def tier_schema(tier, known_wrong=False):
 
 def practice_messages(tier, intended_meaning, attempt, previous_attempts, previous_hint,
                       sources, explain_lang="ms", strict=False, known_wrong=False,
-                      grammar_points=None, reference_ja=None, case_focus=None, wa_spot=None):
+                      grammar_points=None, reference_ja=None, case_focus=None, wa_spot=None,
+                      brief=False):
     """System = base prompt + the CURRENT tier's instruction only; user = one JSON snapshot.
 
     grammar_points: what the query-rewriting step named (e.g. "です (copula desu)"), so the
@@ -201,8 +217,10 @@ def practice_messages(tier, intended_meaning, attempt, previous_attempts, previo
     case_focus: {"error_category", "note"} of a case (case items only). The note only at Tier 3.
     wa_spot: where a fixed check found わ written for the topic particle (e.g. "私わ"). The rule
     itself (written は) is told from Tier 2 only, so Hint 1 cannot name the answer.
+    brief: support fading (adapt.py). Tier 1 becomes one short sentence; Tiers 2-3 are unchanged.
     """
-    system = PRACTICE_SYSTEM_PROMPT + TIER_INSTRUCTIONS[tier] + "\n"
+    instruction = TIER1_BRIEF_INSTRUCTION if brief and tier == 1 else TIER_INSTRUCTIONS[tier]
+    system = PRACTICE_SYSTEM_PROMPT + instruction + "\n"
     if reference_ja:
         system += (REFERENCE_FULL_LINE if tier >= 3 else REFERENCE_HINT_LINE) + "\n"
     case_note = case_focus.get("note") if case_focus and tier >= 3 else None

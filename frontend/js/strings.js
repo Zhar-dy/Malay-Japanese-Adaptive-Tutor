@@ -53,6 +53,16 @@ export const T = {
     judgedLine: (verdict, by) => `${verdict} · dinilai oleh ${by}`,
     llmSaidCorrect: "model AI sendiri berkata betul",
     focus: (f) => `fokus: ${f}`,
+    // Across sentences (adapt.py): fading and the level suggestion.
+    level: (l) => `Tahap: ${l}`,
+    briefHint: "petunjuk ringkas: 2 ayat terakhir anda baik",
+    suggestUp: (n, l) => `Bagus! ${n} ayat berturut-turut betul dengan paling banyak satu petunjuk. `
+      + `Mahu cuba tahap ${l}?`,
+    suggestDown: (n, l) => `${n} ayat terakhir memerlukan pembetulan penuh. Mahu kembali ke tahap ${l}?`,
+    acceptLevel: (l) => `Ya, tukar ke ${l}`,
+    keepLevel: (l) => `Kekal ${l}`,
+    levelChanged: (l) => `Tahap ditukar ke ${l}. Sumber tatabahasa kini sehingga ${l}.`,
+    levelKept: (l) => `Kekal di tahap ${l}.`,
   },
 
   // Sources, sentence card, guard

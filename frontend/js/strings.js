@@ -31,6 +31,9 @@ export const T = {
   practice: {
     needMeaning: "Tulis maksud ayat dahulu.",
     needAttempt: "Tulis ayat Jepun anda dahulu.",
+    // Same text as the backend's precheck.NEED_JAPANESE (no model call for a romaji sentence).
+    needJapanese: "Sila tulis ayat dalam tulisan Jepun (hiragana, katakana atau kanji), bukan romaji. "
+      + "/ Please write the sentence in Japanese script, not romaji.",
     you: "Anda",
     tutor: "Tutor",
     helpBubble: "Saya masih keliru.",
@@ -43,6 +46,7 @@ export const T = {
       reference: "padanan jawapan rujukan",
       llm: "model AI",
       case: "ayat kes (diketahui salah)",
+      rule: "semakan tetap (わ ditulis untuk partikel topik)",
       unparsed: "output model tidak dapat dibaca, dianggap salah",
     },
     notJudged: "Tidak dinilai: anda minta bantuan",

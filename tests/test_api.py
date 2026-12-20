@@ -12,7 +12,7 @@ from urllib import error
 from fastapi.testclient import TestClient
 
 from backend.app import main, prompts
-from backend.app.services import level, store
+from backend.app.services import level, precheck, store
 
 FAKE_INFO = {
     "config": {"model": "embeddinggemma:300m", "format": "embeddinggemma-retrieval-v1"},
@@ -323,6 +323,40 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(snapshot["previous_attempts"], ["私は食べますご飯を。"])
         self.assertEqual(snapshot["previous_hint"], HINT["message"])
         self.assertEqual(snapshot["likely_grammar_points"], ["語順 (verb at the end)"])  # from start
+
+    # ---------- fixed checks before the model: romaji and わ for the topic particle ----------
+
+    def test_romaji_start_is_422_with_no_model_call_and_nothing_saved(self):
+        response = self.start(intended_meaning="Saya makan nasi.", attempt_ja="gohan wo tabemasu")
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["detail"], precheck.NEED_JAPANESE)
+        self.assertEqual(self.chat_calls(), [])
+        with closing(sqlite3.connect(self.db_path)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM items").fetchone()[0], 0)
+
+    def test_romaji_turn_is_422_and_the_tier_stays(self):
+        item_id = self.start(intended_meaning="Saya makan nasi.", attempt_ja="私は食べますご飯を。").json()["item_id"]
+        calls = len(self.chat_calls())
+        response = self.turn(item_id, event="attempt", attempt_ja="watashi wa gohan wo tabemasu")
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(len(self.chat_calls()), calls)
+        item = self.client.get(f"/api/practice/{item_id}").json()
+        self.assertEqual((item["tier"], len(item["turns"])), (1, 1))
+
+    def test_wa_for_topic_aims_the_hint_at_the_particle(self):
+        self.practice_reply = dict(HINT, attempt_is_correct=True)   # the model would accept it
+        data = self.start(intended_meaning="Saya makan nasi.", attempt_ja="私わご飯を食べます。").json()
+        self.assertEqual((data["status"], data["tier"]), ("in_progress", 1))   # still wrong
+        self.assertEqual(data["verdict"]["judged_by"], "rule")
+        self.assertIn(precheck.WA_GRAMMAR_POINT, data["retrieval"]["grammar_points"])
+        tier_call = self.chat_calls()[-1]
+        self.assertIn(prompts.wa_spot_line("私わ"), tier_call["messages"][0]["content"])
+        self.assertEqual(json.loads(tier_call["messages"][1]["content"])["detected_error"]["location"], "私わ")
+        self.assertEqual(tier_call["format"]["properties"]["attempt_is_correct"]["enum"], [False])
+
+    def test_correct_wa_words_are_not_flagged(self):
+        self.start(intended_meaning="Saya faham bahasa Jepun.", attempt_ja="日本語がわかります。")
+        self.assertNotIn("Sistem telah mengesan", self.chat_calls()[-1]["messages"][0]["content"])
 
     # ---------- explanation language follows the learner's input ----------
 

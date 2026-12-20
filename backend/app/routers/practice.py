@@ -3,7 +3,8 @@ from fastapi import APIRouter, HTTPException, Request
 
 from backend.app import rag_adapter
 from backend.app.schemas import PracticeResponse, PracticeStartRequest, PracticeTurnRequest
-from backend.app.services import cases, judge, language, level, rewrite, romaji, scaffold, store, tutor
+from backend.app.services import (cases, judge, language, level, precheck, rewrite, romaji, scaffold,
+                                  store, tutor)
 from backend.app.services.retrieval import ollama_errors, retrieve
 
 router = APIRouter(prefix="/api/practice")
@@ -22,7 +23,14 @@ def practice_inputs(body, case):
             attempt = case["learner_input_ja"]
     if not attempt.strip() or not meaning.strip():
         raise HTTPException(422, "intended_meaning and attempt_ja must not be empty.")
+    require_japanese(attempt)
     return meaning, attempt
+
+
+def require_japanese(attempt):
+    """A romaji sentence gets a fixed message: no model call, nothing saved, the tier stays."""
+    if not precheck.has_japanese(attempt):
+        raise HTTPException(422, precheck.NEED_JAPANESE)
 
 
 def rewrite_and_merge(request, meaning, attempt, levels, hits, top_k):
@@ -34,6 +42,8 @@ def rewrite_and_merge(request, meaning, attempt, levels, hits, top_k):
     allowed = rag_adapter.filter_entries(state.entries, levels)
     with ollama_errors():
         points, ms = rewrite.name_grammar_points(state.settings, meaning, attempt)
+        if precheck.find_wa_for_topic(attempt):  # 私わ: make sure the topic-particle rule is found
+            points = [precheck.WA_GRAMMAR_POINT] + [p for p in points if p != precheck.WA_GRAMMAR_POINT]
         hit_lists = [hits]
         for point in points:
             vector = rag_adapter.embed_question(point, state.index_info)
@@ -53,9 +63,14 @@ def get_reply(settings, case, state, event, attempt, **turn_args):
     # judged wrong). The model is told so and may not overrule it.
     known_wrong = event == "help" or (case is not None and judge.normalise(attempt)
                                       == judge.normalise(case["learner_input_ja"]))
+    # わ written for the topic particle (私わ) is always wrong: say where, so the hint aims there.
+    wa_spot = precheck.find_wa_for_topic(attempt)
     with ollama_errors():
         reply = tutor.guarded_turn(settings, case, tier=scaffold.tier_if_wrong(state),
-                                   attempt=attempt, known_wrong=known_wrong, **turn_args)
+                                   attempt=attempt, known_wrong=known_wrong or bool(wa_spot),
+                                   wa_spot=wa_spot, **turn_args)
+    if wa_spot and not known_wrong and reply["verdict"]["judged_by"] == "case":
+        reply["verdict"]["judged_by"] = "rule"  # wrong because of the わ check, not a case
     if event == "help":  # nothing new to judge
         reply["verdict"] = {"attempt_is_correct": False, "judged_by": "not_judged",
                             "error_focus": reply["verdict"]["error_focus"]}
@@ -101,6 +116,8 @@ def play_turn(request, *, item, case, event, attempt, meaning, previous_attempts
         raise HTTPException(409, f"This item is already {state.status}.")
     if event == "help" and state.status == "new":
         raise HTTPException(409, "Send an attempt before asking for help.")
+    if event == "attempt":
+        require_japanese(attempt)  # before anything is saved
 
     learner_text = attempt if event == "attempt" else None  # help adds no new sentence
     try:

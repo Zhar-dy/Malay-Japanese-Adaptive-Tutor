@@ -86,7 +86,7 @@ class PracticeTurnRequest(BaseModel):
 
 class Verdict(BaseModel):
     attempt_is_correct: bool
-    judged_by: Literal["reference", "llm", "case", "unparsed", "not_judged"]
+    judged_by: Literal["reference", "llm", "case", "rule", "unparsed", "not_judged"]
     error_focus: Optional[str] = None
     llm_said_correct: Optional[bool] = None    # only when judged_by is "case"
 

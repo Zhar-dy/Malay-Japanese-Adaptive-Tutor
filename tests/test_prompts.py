@@ -133,6 +133,20 @@ class PracticeMessagesTest(unittest.TestCase):
         self.assertEqual(data["reply_language"], "English")
         self.assertNotIn("reply_language", json.loads(build()[1]["content"]))
 
+    def test_wa_spot_points_at_the_particle_and_gives_the_rule_from_tier_2(self):
+        tier1 = build(tier=1, wa_spot="私わ")
+        self.assertIn(prompts.wa_spot_line("私わ"), tier1[0]["content"])
+        self.assertNotIn(prompts.WA_RULE_LINE, tier1[0]["content"])   # Hint 1 must not name は
+        self.assertEqual(json.loads(tier1[1]["content"])["detected_error"],
+                         {"error_category": "particle", "location": "私わ"})
+        self.assertIn(prompts.WA_RULE_LINE, build(tier=2, wa_spot="私わ")[0]["content"])
+        self.assertNotIn("Sistem telah mengesan", build()[0]["content"])
+        self.assertNotIn("detected_error", json.loads(build()[1]["content"]))
+
+    def test_reply_language_stays_last_with_a_wa_spot(self):
+        data = json.loads(build(explain_lang="en", wa_spot="私わ")[1]["content"])
+        self.assertEqual(list(data)[-2:], ["detected_error", "reply_language"])
+
     def test_english_tier_3_keeps_the_malay_translation(self):
         self.assertIn(prompts.TRANSLATION_MS_LINE, build(tier=3, explain_lang="en")[0]["content"])
         self.assertNotIn(prompts.TRANSLATION_MS_LINE, build(tier=1, explain_lang="en")[0]["content"])

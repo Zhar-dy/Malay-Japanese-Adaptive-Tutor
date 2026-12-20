@@ -143,6 +143,21 @@ CASE_FOCUS_LINE = ("error_category ialah jenis kesilapan yang telah disahkan unt
                    "error_focus = error_category dan fokuskan petunjuk pada kesilapan itu sahaja.")
 CASE_NOTE_LINE = "case_note ialah nota guru tentang kesilapan ini; gunakannya dalam penerangan."
 
+# Free practice too: a fixed check (precheck.py) found わ written for the topic particle. Without
+# this, 私わご飯を食べます got a Hint 1 about the verb and a Hint 2 about an invented です.
+def wa_spot_line(wa_spot):
+    """The instruction with the actual word written in: pointing only at a JSON field was not
+    enough (Hint 1 still pointed at the particle after ご飯 for 私わご飯を食べます)."""
+    word = wa_spot[:-1]
+    return (f"Sistem telah mengesan dengan pasti: partikel topik selepas '{word}' ditulis dengan "
+            f"huruf yang salah. Petunjuk mesti menunjuk kepada partikel selepas '{word}' sahaja, "
+            "bukan bahagian lain ayat. Tetapkan error_focus = particle.")
+
+
+# Tier 2 and 3 only: the rule names the correct particle, so Hint 1 never gets it.
+WA_RULE_LINE = ("Peraturan: partikel topik ditulis dengan huruf は walaupun dibaca 'wa'. Huruf わ hanya "
+                "digunakan di dalam perkataan, contohnya わたし.")
+
 
 # Fixed replies: no AI call, so no [S#] markers.
 CONFIRM_REFERENCE_MS = "Betul! Ayat anda sepadan dengan jawapan rujukan."
@@ -176,7 +191,7 @@ def tier_schema(tier, known_wrong=False):
 
 def practice_messages(tier, intended_meaning, attempt, previous_attempts, previous_hint,
                       sources, explain_lang="ms", strict=False, known_wrong=False,
-                      grammar_points=None, reference_ja=None, case_focus=None):
+                      grammar_points=None, reference_ja=None, case_focus=None, wa_spot=None):
     """System = base prompt + the CURRENT tier's instruction only; user = one JSON snapshot.
 
     grammar_points: what the query-rewriting step named (e.g. "です (copula desu)"), so the
@@ -184,6 +199,8 @@ def practice_messages(tier, intended_meaning, attempt, previous_attempts, previo
     reference_ja: a case's validated answer (case items only). Hidden at Tiers 1-2 (the leak
     guard checks), copied as the correction at Tier 3.
     case_focus: {"error_category", "note"} of a case (case items only). The note only at Tier 3.
+    wa_spot: where a fixed check found わ written for the topic particle (e.g. "私わ"). The rule
+    itself (written は) is told from Tier 2 only, so Hint 1 cannot name the answer.
     """
     system = PRACTICE_SYSTEM_PROMPT + TIER_INSTRUCTIONS[tier] + "\n"
     if reference_ja:
@@ -193,6 +210,10 @@ def practice_messages(tier, intended_meaning, attempt, previous_attempts, previo
         system += CASE_FOCUS_LINE + "\n"
     if case_note:
         system += CASE_NOTE_LINE + "\n"
+    if wa_spot:
+        system += wa_spot_line(wa_spot) + "\n"
+        if tier >= 2:
+            system += WA_RULE_LINE + "\n"
     if known_wrong:
         system += KNOWN_WRONG_LINE + "\n"
     if strict:
@@ -216,6 +237,8 @@ def practice_messages(tier, intended_meaning, attempt, previous_attempts, previo
         snapshot["error_category"] = case_focus["error_category"]
         if case_note:
             snapshot["case_note"] = case_note
+    if wa_spot:
+        snapshot["detected_error"] = {"error_category": "particle", "location": wa_spot}
     if explain_lang == "en":
         # Last in the data, right before the reply: the system line alone did not hold at Tier 2.
         snapshot["reply_language"] = "English"

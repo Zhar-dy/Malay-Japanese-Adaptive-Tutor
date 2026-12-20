@@ -60,6 +60,8 @@ async function ask() {
 const practice = { sessionId: null, itemId: null, status: "new", busy: false };
 // The prototype targets N5 learners: grammar sources are N5 only.
 const LEARNER_LEVEL = "N5";
+// Hiragana, katakana or kanji (same range as the backend's precheck.has_japanese).
+const JAPANESE = /[\u3041-\u3096\u30a1-\u30fa\u30fc\uff66-\uff9d\u3400-\u4dbf\u4e00-\u9fff々]/;
 
 function addToThread(node) {
   $("thread").append(node);
@@ -104,6 +106,7 @@ async function practiceRequest(event) {
   if (event === "attempt") {
     if (!meaning) { status.textContent = P.needMeaning; return; }
     if (!attempt) { status.textContent = P.needAttempt; return; }
+    if (!JAPANESE.test(attempt)) { status.textContent = P.needJapanese; return; }
   }
 
   practice.busy = true;

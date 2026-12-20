@@ -81,11 +81,13 @@ def bracket_markers(message, source_count):
 
 def practice_turn(settings, *, tier, intended_meaning, attempt, previous_attempts,
                   previous_hint, sources, explain_lang="ms", seed=None, strict=False,
-                  known_wrong=False, grammar_points=None, reference_ja=None, case_focus=None):
+                  known_wrong=False, grammar_points=None, reference_ja=None, case_focus=None,
+                  wa_spot=None):
     """Ask the model for ONE reply at this tier. A bad reply is reported, never raised."""
     messages = prompts.practice_messages(tier, intended_meaning, attempt, previous_attempts,
                                          previous_hint, sources, explain_lang, strict,
-                                         known_wrong, grammar_points, reference_ja, case_focus)
+                                         known_wrong, grammar_points, reference_ja, case_focus,
+                                         wa_spot)
     options = dict(ASK_OPTIONS, num_predict=NUM_PREDICT[tier])
     if seed is not None:
         options["seed"] = seed  # only when given: same seed + same input = same reply
